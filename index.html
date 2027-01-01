@@ -107,7 +107,7 @@ const PROPS={basketball_nba:['us',{player_points:'points',player_rebounds:'rebou
  soccer_epl:['us',{player_shots:'shots',player_shots_on_target:'shots on target'}]};
 const HANDICAPS={basketball_nba:'us',americanfootball_nfl:'us',aussierules_afl:'au',baseball_mlb:'us',soccer_epl:'us',soccer_australia_aleague:'au'};
 const HCP=['spreads','alternate_spreads'],STATS={basketball_nba:'nba',americanfootball_nfl:'nfl'};
-const MIN_BOOKS=4,MIN_PROP_BOOKS=2,ONE_SIDED=1.07,MAX_LEGS=4,FORM_GAMES=20,FORM_GAP=.10,AVOID_GAP=.20,DAY=864e5;
+const MIN_BOOKS=4,MIN_PROP_BOOKS=2,ONE_SIDED=1.07,MAX_LEGS=7,FORM_GAMES=20,FORM_GAP=.10,AVOID_GAP=.20,DAY=864e5;
 const pct=x=>(x*100).toFixed(1)+'%';
 const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 const sum=a=>a.reduce((x,y)=>x+y,0);
