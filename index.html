@@ -53,6 +53,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 .price input{text-align:center;font-weight:700}.price .x{padding:0}.price .v{grid-column:1/-1}
 .bk{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.bk button[aria-pressed=true]{background:var(--act);color:var(--acti)}#cmp>*+*{margin-top:12px}#cmpmsg:empty{display:none}
 .mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open] summary b.grow::before{content:'▾ '}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
+#record .seg button{font-size:14px;padding:0 2px}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tiles div{background:var(--panel);border-radius:12px;padding:12px}.tiles b{display:block;font-size:25px;line-height:1.1;letter-spacing:-.02em}
 .bar{display:grid;grid-template-columns:74px 1fr;gap:6px 10px;align-items:center;margin-top:12px}.bar div{background:var(--panel);border-radius:5px;height:20px;position:relative}.bar div i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.bar div u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
 .trk{border-bottom:1px solid var(--line);padding:14px 0}.trk ul{margin:6px 0 0;padding:0;list-style:none}.trk li{padding:4px 0}
@@ -67,7 +68,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
   <div id="banner" class="msg" hidden></div>
   <div class="seg" id="day" role="group" aria-label="Day"></div>
   <div class="seg" id="kinds" role="group" aria-label="Markets to scan"></div>
-  <div class="row"><label class="grow" for="cut">Lowest chance per leg</label><select id="cut" style="min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);padding:0 10px"><option value=".8">80%</option><option value=".85">85%</option><option value=".9">90%</option></select></div>
+  <div class="row"><label class="grow" for="cut">Lowest chance per leg</label><select id="cut" style="min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);padding:0 10px"><option value=".65">65%</option><option value=".7">70%</option><option value=".75">75%</option><option value=".8">80%</option><option value=".85">85%</option><option value=".9">90%</option></select></div>
   <label class="row"><input type="checkbox" id="saver"><span>Saver <span class="small mute">about half the credits, slightly rougher estimates</span></span></label>
   <label class="row"><input type="checkbox" id="au"><span>Australian bookies <span class="small mute">prices included free, but a weaker value check</span></span></label>
   <div id="scanmsg" class="msg" role="status" hidden></div>
@@ -324,8 +325,8 @@ const framed=window.top!==window,API='https://api.the-odds-api.com/v4/sports';
 const store={get(k,d){try{const v=localStorage.getItem('multis:'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('multis:'+k,JSON.stringify(v));return true}catch{return false}},del(k){try{localStorage.removeItem('multis:'+k)}catch{}}};
 let demo=framed||store.get('demo',false);
 const ns=k=>(demo?'demo:':'')+k,load=(k,d)=>store.get(ns(k),d),save=(k,v)=>store.set(ns(k),v);
-const S={tab:'scan',day:1,kinds:{h2h:true,prop:true,handicap:true},cut:.85,saver:true,au:true,any:true,games:[],sel:new Set(),filter:'ALL',scan:null,slip:[],odds:{},picks:{},multis:[],left:null,busy:false,...store.get('ui',{})};
-const saveUi=()=>store.set('ui',{day:S.day,kinds:S.kinds,cut:S.cut,saver:S.saver,au:S.au,any:S.any});
+const S={tab:'scan',day:1,kinds:{h2h:true,prop:true,handicap:true},cut:.85,saver:true,au:true,any:true,minp:1.1,games:[],sel:new Set(),filter:'ALL',scan:null,slip:[],odds:{},picks:{},multis:[],left:null,busy:false,...store.get('ui',{})};
+const saveUi=()=>store.set('ui',{day:S.day,kinds:S.kinds,cut:S.cut,saver:S.saver,au:S.au,any:S.any,minp:S.minp});
 const fromPicks=()=>{ // start the record from legs saved before it existed
   const log={games:{},rows:{},tot:{}};
   for(const l of Object.values(load('picks',{})))if(!l.val&&l.home&&l.home!=='A')logLeg(log,l);
@@ -506,17 +507,22 @@ async function drawRun(){const b=$('run'),me=++runId,n=S.sel.size;
   if(!demo&&c<all){f.hidden=false;f.textContent=`Scan with new odds, ${cr(all)}`}}
 const hitBar=l=>l.hits?`<div class="hits" role="img" aria-label="Hit in ${sum(l.hits)} of last ${l.hits.length} games, oldest first">${l.hits.map(x=>`<i${x?' class="y"':''}></i>`).join('')}</div><div class="small mute">Hit in ${sum(l.hits)} of last ${l.hits.length}, and ${sum(l.hits.slice(-5))} of last ${Math.min(5,l.hits.length)}</div>`:'';
 function legRow(l){const a=S.slip.includes(l.id);return`<div class="leg"><div><div class="pc num ${l.status}">${Math.round(l.prob*100)}%</div><span class="tag ${l.status}">${l.status[0]+l.status.slice(1).toLowerCase()}</span></div><div><b>${esc(l.pick)}</b>${hitBar(l)}${l.warn?`<div class="small ${l.status}">${esc(l.warn)}</div>`:''}<div class="small mute num">Needs odds above ${(1/l.prob).toFixed(2)} · ${l.books} books</div>${bestFor(l)}</div><button class="add" data-add="${esc(l.id)}" aria-pressed="${a}" aria-label="${a?'Remove from':'Add to'} slip: ${esc(l.pick)}">${a?'✓':'+'}</button></div>`}
+// lowest price: the best Australian price if known, otherwise the fair odds, which a bookie will rarely beat
+const bestPrice=l=>{const p=Object.values((S.cmp&&S.cmp.prices&&S.cmp.prices[l.id])||{});return p.length?Math.max(...p):0};
+const pricedLegs=()=>S.scan?S.scan.legs.filter(l=>(bestPrice(l)||1/l.prob)>=S.minp-1e-9):[];
 function drawLegs(){
   const s=S.scan;if(!s){$('legs').innerHTML='<h2>No scan yet</h2><p class="mute">Choose some games on the Scan tab. Qualifying legs will show here.</p><button data-tab="scan" class="go">Go to Scan</button>';return}
-  const M=buildMultis(s.legs,S.any),cnt=k=>s.legs.filter(l=>l.status===k).length;
-  let h=`<div><h2>${s.legs.length} leg${s.legs.length===1?'':'s'} at ${Math.round(s.cut*100)}% or better</h2><p class="small mute">Scanned ${when(s.time)}. ${s.notes.map(esc).join(' ')}</p></div>`;
+  const V=pricedLegs(),hid=s.legs.length-V.length,guess=V.filter(l=>!bestPrice(l)).length;
+  const M=buildMultis(V,S.any),cnt=k=>V.filter(l=>l.status===k).length;
+  let h=`<div><h2>${V.length} leg${V.length===1?'':'s'} at ${Math.round(s.cut*100)}% or better</h2><p class="small mute">Scanned ${when(s.time)}. ${s.notes.map(esc).join(' ')}</p></div>`;
+  h+=`<div><div class="row"><label class="grow" for="minp">Lowest price to show</label><select id="minp" style="min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);padding:0 10px">${[1,1.05,1.1,1.15,1.2,1.3,1.5].map(x=>`<option value="${x}"${x===S.minp?' selected':''}>${x===1?'Any':'$'+x.toFixed(2)}</option>`).join('')}</select></div>${hid||guess?`<p class="small mute" style="margin-top:6px">${hid?`${hid} leg${hid>1?'s':''} hidden for paying less. `:''}${guess?`${guess} ha${guess>1?'ve':'s'} no Australian price yet, so ${guess>1?'they are':'it is'} judged on fair odds and may pay less.`:''}</p>`:''}</div>`;
   h+=`<div class="seg" role="group" aria-label="Suggested multis">${[[1,'Any legs'],[0,'One per game']].map(([k,t])=>`<button data-any="${k}" aria-pressed="${S.any===!!k}">${t}</button>`).join('')}</div>`;
   h+=M.length?`<div class="multis">${M.map((m,i)=>`<div class="multi"><div class="row"><b class="big num">${Math.round(m.prob*100)}%</b><span>${m.same?'rough ':''}chance all ${m.legs.length} win<br><span class="small num">needs odds above ${(1/m.prob).toFixed(2)}</span></span></div><ul>${m.legs.map(l=>`<li>${esc(l.pick)}</li>`).join('')}</ul>${m.same?'<p class="small" style="margin-bottom:12px">Includes legs from the same game.</p>':''}<button data-use="${i}">Use this multi</button></div>`).join('')}</div>`
     :`<p class="msg">Skip: not enough good legs for a multi${S.any?'':' with one leg per game'}.</p>`;
-  h+=`<div class="seg" role="group" aria-label="Show">${[['ALL','All',s.legs.length],['GOOD','Good',cnt('GOOD')],['CHECK','Check',cnt('CHECK')],['AVOID','Avoid',cnt('AVOID')]].map(([k,n,c])=>`<button data-filter="${k}" aria-pressed="${S.filter===k}">${n} ${c}</button>`).join('')}</div>`;
-  const by=new Map();for(const l of s.legs.filter(l=>S.filter==='ALL'||l.status===S.filter).sort((a,b)=>b.prob-a.prob)){if(!by.has(l.ev))by.set(l.ev,[]);by.get(l.ev).push(l)}
+  h+=`<div class="seg" role="group" aria-label="Show">${[['ALL','All',V.length],['GOOD','Good',cnt('GOOD')],['CHECK','Check',cnt('CHECK')],['AVOID','Avoid',cnt('AVOID')]].map(([k,n,c])=>`<button data-filter="${k}" aria-pressed="${S.filter===k}">${n} ${c}</button>`).join('')}</div>`;
+  const by=new Map();for(const l of V.filter(l=>S.filter==='ALL'||l.status===S.filter).sort((a,b)=>b.prob-a.prob)){if(!by.has(l.ev))by.set(l.ev,[]);by.get(l.ev).push(l)}
   for(const L of[...by.values()].sort((a,b)=>a[0].start<b[0].start?-1:1))h+=`<div style="margin-top:24px"><h3>${esc(L[0].home)} v ${esc(L[0].away)}</h3><p class="small mute">${SPORTS[L[0].sport]}, ${when(L[0].start)}</p>${L.map(legRow).join('')}</div>`;
-  if(!by.size&&s.legs.length)h+='<p class="mute">No legs with this mark.</p>';
+  if(!by.size&&s.legs.length)h+=`<p class="mute">${V.length?'No legs with this mark.':'Every leg found pays less than your lowest price. Choose a lower price here, or a lower chance on the Scan tab.'}</p>`;
   h+='<p class="small mute">Check injuries and line-ups before using a leg. Green on match winners and handicaps means the market rates them highly; there is no form check for those.</p>';
   $('legs').innerHTML=h;
 }
@@ -548,7 +554,7 @@ function track(){
   if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),book:S.book,...(total?{total}:{}),legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
   save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};S.book='';clearTotal();save('book','');save('slip',S.slip);save('odds',S.odds);go('record');
 }
-const RANGES=[['All',.5,1],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
+const RANGES=[['All',.5,1],['<80%',.5,.8],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
 let graded=0;
 function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
@@ -571,10 +577,10 @@ function drawRecord(note){
     if(Date.now()-graded>HOUR){graded=Date.now();gradeLog().then(c=>{if(c&&S.tab==='record')drawRecord()})}return}
   const fin=Object.values(S.picks).filter(l=>l.won===0||l.won===1),done=fin.filter(l=>!l.val),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
   const R=S.multis.map(m=>({m,...multiResult(m,S.picks)})),RD=R.filter(r=>r.won===0||r.won===1),ret=avg(RD,r=>r.won*r.odds-1),c=resultCost();
-  let h=recTabs()+`<h2>Is 85% really 85%?</h2>${note?`<p class="msg" role="status">${esc(note)}</p>`:''}<div class="tiles"><div><b class="num">${n}</b><span class="small mute">legs settled</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.prob)*100)+'%':'–'}</b><span class="small mute">predicted</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.won)*100)+'%':'–'}</b><span class="small mute">actually won</span></div></div>`;
+  let h=recTabs()+`<h2>Do the chances hold up?</h2>${note?`<p class="msg" role="status">${esc(note)}</p>`:''}<div class="tiles"><div><b class="num">${n}</b><span class="small mute">legs settled</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.prob)*100)+'%':'–'}</b><span class="small mute">predicted</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.won)*100)+'%':'–'}</b><span class="small mute">actually won</span></div></div>`;
   h+=`<button class="go" id="check">Check results, ${c&&!demo?`up to ${c} credits`:'no credits'}</button>`;
   const bars=(T,rows)=>rows.some(r=>r[1].length)?`<div><h3>${T}</h3><p class="small mute">Bar: won. Black or white line: predicted.</p>${rows.filter(r=>r[1].length).map(([t,a])=>`<div class="bar"><span class="num small">${t}</span><div role="img" aria-label="${t}: won ${pct(avg(a,l=>l.won))}, predicted ${pct(avg(a,l=>l.prob))}"><i style="width:${avg(a,l=>l.won)*100}%"></i><u style="left:calc(${avg(a,l=>l.prob)*100}% - 1px)"></u></div><span></span><span class="small mute num">${pct(avg(a,l=>l.won))} won, ${pct(avg(a,l=>l.prob))} predicted, ${a.length} leg${a.length>1?'s':''}</span></div>`).join('')}</div>`:'';
-  h+=bars('By chance',[[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
+  h+=bars('By chance',[[.65,.8],[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
   h+=bars('Player legs by mark',['GOOD','CHECK','AVOID'].map(k=>[k[0]+k.slice(1).toLowerCase(),done.filter(l=>l.kind==='prop'&&l.status===k)]));
   if(n<200)h+=`<p class="msg">${n?`${n} settled leg${n>1?'s':''} so far. `:''}Wait for about 200 before trusting these numbers.</p>`;
   h+=`<div><h3>Paper multis</h3>${RD.length?`<p class="small mute num">${RD.length} settled, ${Math.round(avg(RD,r=>r.won)*100)}% won, ${ret>=0?'+':''}${pct(ret)} return per $1 staked</p>`:''}${R.length?R.map(r=>trk(r)).join(''):'<p class="mute">None yet. Price a slip, then track it here.</p>'}</div>`;
@@ -645,7 +651,7 @@ document.addEventListener('click',async e=>{
   else if(d.add){const y=scrollY;toggleSlip(d.add);drawLegs();scrollTo(0,y)}
   else if(d.vadd){const y=scrollY;toggleSlip(d.vadd);drawValue();scrollTo(0,y)}
   else if(d.vs){const P=new Set(vPicked());P.has(d.vs)?P.delete(d.vs):P.add(d.vs);S.vs=P;drawValue()}
-  else if(d.use!=null){clearTotal();S.book='';S.odds={};save('book','');save('odds',{});S.slip=buildMultis(S.scan.legs,S.any)[+d.use].legs.map(l=>l.id);save('slip',S.slip);go('slip')}
+  else if(d.use!=null){clearTotal();S.book='';S.odds={};save('book','');save('odds',{});S.slip=buildMultis(pricedLegs(),S.any)[+d.use].legs.map(l=>l.id);save('slip',S.slip);go('slip')}
   else if(d.book)useBook(d.book);
   else if(d.rm){toggleSlip(d.rm);drawSlip()}
   else if(d.untrack){S.multis=S.multis.filter(m=>m.id!==d.untrack);save('multis',S.multis);drawRecord()}
@@ -664,6 +670,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.game){t.checked?S.sel.add(t.dataset.game):S.sel.delete(t.dataset.game);const a=$('all');if(a)a.textContent=S.sel.size===S.games.filter(g=>onDay(g.ev.commence_time,S.day)).length?'Clear':'Select all';drawRun()}
   else if(t.id==='cut'){S.cut=+t.value;saveUi()}
+  else if(t.id==='minp'){S.minp=+t.value;saveUi();drawLegs()}
   else if(t.id==='saver'){S.saver=t.checked;saveUi();drawRun()}
   else if(t.id==='au'){S.au=t.checked;saveUi();drawRun()}
   else if(t.id==='demo'){demo=t.checked;store.set('demo',demo);readState();seed();credits();go('scan');listGames()}});
