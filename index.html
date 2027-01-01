@@ -51,6 +51,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 .hits{display:flex;gap:2px;margin:6px 0 3px}.hits i{flex:0 1 10px;height:12px;border-radius:2px;background:var(--line)}.hits i.y{background:var(--good)}
 .price{display:grid;grid-template-columns:1fr 96px 44px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .price input{text-align:center;font-weight:700}.price .x{padding:0}.price .v{grid-column:1/-1}
+.bk{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.bk button[aria-pressed=true]{background:var(--act);color:var(--acti)}#cmp>*+*{margin-top:12px}#cmpmsg:empty{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tiles div{background:var(--panel);border-radius:12px;padding:12px}.tiles b{display:block;font-size:25px;line-height:1.1;letter-spacing:-.02em}
 .bar{display:grid;grid-template-columns:74px 1fr;gap:6px 10px;align-items:center;margin-top:12px}.bar div{background:var(--panel);border-radius:5px;height:20px;position:relative}.bar div i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.bar div u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
 .trk{border-bottom:1px solid var(--line);padding:14px 0}.trk ul{margin:6px 0 0;padding:0;list-style:none}.trk li{padding:4px 0}
@@ -209,6 +210,20 @@ function multiResult(m,picks){ // void legs drop out, as most bookmakers settle 
   const won=live.some(l=>l.won===0)?0:L.length&&!live.length?'void':live.every(l=>l.won===1)?1:null;
   return{won,prob,odds};
 }
+// which market holds a leg, and what each bookmaker pays for exactly that leg
+const legMarket=l=>l.kind==='h2h'?'h2h':l.kind==='handicap'?'alternate_spreads':Object.keys(PROPS[l.sport][1]).find(k=>PROPS[l.sport][1][k]===l.stat)+(l.sport==='aussierules_afl'?'_over':'_alternate');
+function legPrices(ev,l){
+  const key=legMarket(l),out={};
+  for(const b of ev.bookmakers||[]){if(/^betfair_ex/.test(b.key))continue; // an exchange can't take a normal multi
+    for(const m of b.markets)if(m.key===key)for(const o of m.outcomes){
+      const hit=l.kind==='h2h'?o.name===l.pick:l.kind==='handicap'?o.name===l.team&&o.point===l.line:o.name==='Over'&&o.point===l.target-.5&&plainName(o.description||'')===plainName(l.player);
+      if(hit&&o.price>1)out[b.title||b.key]=o.price}}
+  return out;
+}
+function rankBooks(legs,prices){ // bookmakers by what the whole multi pays; those missing a leg come last
+  const names=new Set(legs.flatMap(l=>Object.keys(prices[l.id]||{})));
+  return[...names].map(n=>{const has=legs.filter(l=>(prices[l.id]||{})[n]);return{n,has:has.length,odds:has.reduce((p,l)=>p*prices[l.id][n],1)}}).sort((a,b)=>b.has-a.has||b.odds-a.odds);
+}
 /*END*/
 </script>
 <script>
@@ -220,7 +235,7 @@ let demo=framed||store.get('demo',false);
 const ns=k=>(demo?'demo:':'')+k,load=(k,d)=>store.get(ns(k),d),save=(k,v)=>store.set(ns(k),v);
 const S={tab:'scan',day:1,kinds:{h2h:true,prop:true,handicap:true},cut:.85,saver:true,games:[],sel:new Set(),filter:'ALL',scan:null,slip:[],odds:{},picks:{},multis:[],left:null,busy:false,...store.get('ui',{})};
 const saveUi=()=>store.set('ui',{day:S.day,kinds:S.kinds,cut:S.cut,saver:S.saver});
-const readState=()=>{S.scan=load('scan',null);S.slip=load('slip',[]);S.odds=load('odds',{});S.picks=load('picks',{});S.multis=load('multis',[]);S.sel=new Set();S.games=[];S.left=load('left',null)};
+const readState=()=>{S.scan=load('scan',null);S.slip=load('slip',[]);S.odds=load('odds',{});S.picks=load('picks',{});S.multis=load('multis',[]);S.cmp=load('cmp',null);S.book=load('book','');S.seen=load('seen',{});S.sel=new Set();S.games=[];S.left=load('left',null)};
 const when=iso=>new Date(iso).toLocaleString([],{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
 const targetDay=n=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+n);return d};
 const onDay=(iso,n)=>{const t=new Date(iso),a=targetDay(n),b=targetDay(n+1);return t>new Date()&&t>=a&&t<b};
@@ -228,14 +243,14 @@ const say=(t,bad)=>{const m=$('scanmsg');m.hidden=!t;m.textContent=t||'';m.class
 
 // ---- data
 const mem=new Map(),HOUR=36e5;
-async function cacheGet(k){const m=mem.get(k);if(m&&Date.now()-m.t<HOUR)return m.d;
-  try{const r=await(await caches.open('odds')).match('https://cache.local/'+encodeURIComponent(k));if(r){const m=await r.json();if(Date.now()-m.t<HOUR){mem.set(k,m);return m.d}}}catch{}return null}
+async function cacheGet(k,max=HOUR){const m=mem.get(k);if(m&&Date.now()-m.t<max)return m.d;
+  try{const r=await(await caches.open('odds')).match('https://cache.local/'+encodeURIComponent(k));if(r){const m=await r.json();if(Date.now()-m.t<max){mem.set(k,m);return m.d}}}catch{}return null}
 async function cachePut(k,d){const m={t:Date.now(),d};mem.set(k,m);
   try{const c=await caches.open('odds');await c.put('https://cache.local/'+encodeURIComponent(k),new Response(JSON.stringify(m)))}catch{}}
 const cacheKey=(path,p)=>path+'?'+new URLSearchParams(p);
-async function api(path,params={},keep){
+async function api(path,params={},keep,max){
   if(demo)return sample(path,params);
-  const k=cacheKey(path,params);if(keep){const c=await cacheGet(k);if(c)return c}
+  const k=cacheKey(path,params);if(keep){const c=await cacheGet(k,max);if(c)return c}
   const key=store.get('key','');if(!key)throw Error('Add your the-odds-api.com key in Settings first.');
   let r;try{r=await fetch(`${API}${path}?${new URLSearchParams({...params,apiKey:key})}`)}catch{throw Error("Couldn't reach the odds service. Check your connection and try again.")}
   const left=r.headers.get('x-requests-remaining');if(left!=null){S.left=+left;save('left',S.left);credits()}
@@ -305,6 +320,40 @@ async function checkResults(){
   const still=Object.values(S.picks).filter(l=>l.won==null&&age(l)>4*HOUR).length;
   drawRecord(msg.join(' ')||(still?`Done. ${still} leg${still>1?'s are':' is'} still waiting for results or stats.`:'Done. Everything finished has been marked.'));
 }
+// current Australian prices for the legs on the slip
+const FRESH=5*6e4;
+function priceCalls(){
+  const C=new Map();
+  for(const l of slipLegs().filter(l=>Date.parse(l.start)>Date.now())){
+    const m=legMarket(l),path=m==='h2h'?`/${l.sport}/odds`:`/${l.sport}/events/${l.ev}/odds`;
+    if(!C.has(path))C.set(path,{legs:[],m:new Set()});C.get(path).legs.push(l);C.get(path).m.add(m)}
+  return[...C].map(([path,c])=>({path,legs:c.legs,params:{regions:'au',markets:[...c.m].sort().join(','),oddsFormat:'decimal'},n:c.m.size}));
+}
+async function priceCost(){let n=0;for(const c of priceCalls())if(!(await cacheGet(cacheKey(c.path,c.params),FRESH)))n+=c.n;return n}
+async function compare(){
+  const prices={};
+  try{
+    for(const c of priceCalls()){const d=await api(c.path,c.params,true,FRESH);
+      for(const l of c.legs){const ev=Array.isArray(d)?d.find(e=>e.id===l.ev):d;prices[l.id]=ev?legPrices(ev,l):{};
+        if(Object.keys(prices[l.id]).length>1)S.seen[l.id]=prices[l.id]}}
+    S.seen=Object.fromEntries(Object.entries(S.seen).slice(-300));save('seen',S.seen);
+    S.cmp={time:new Date().toISOString(),prices};save('cmp',S.cmp);
+    const L=slipLegs(),top=rankBooks(L,prices)[0];if(top&&top.has===L.length)useBook(top.n);else drawSlip();
+  }catch(e){drawSlip();$('cmpmsg').textContent=e.message}
+}
+function useBook(n){for(const l of slipLegs()){const p=(S.cmp.prices[l.id]||{})[n];if(p)S.odds[l.id]=String(p);else delete S.odds[l.id]}
+  S.book=n;save('odds',S.odds);save('book',n);drawSlip()}
+async function drawCompare(){
+  const L=slipLegs(),box=$('cmp'),P=S.cmp?S.cmp.prices:{},got=L.filter(l=>P[l.id]),R=got.length===L.length?rankBooks(L,P):[],full=R.filter(x=>x.has===L.length),same=new Set(L.map(l=>l.ev)).size<L.length;
+  let h=`<button class="go" id="compare">Find the best bookie</button><p class="small mute" id="cmpmsg" role="status"></p>`;
+  if(got.length===L.length){
+    h+=`<div><h3>${full.length?(same?'Bookies with every leg':'Whole slip, best price first'):'No bookie has every leg listed'}</h3><p class="small mute">Prices at ${when(S.cmp.time)}. They move, so confirm in the bookie's app.</p>`;
+    h+=(full.length?full:R).slice(0,6).map(x=>`<div class="bk"><b class="grow">${esc(x.n)}</b><span class="num">${x.has<L.length?`${x.has} of ${L.length} legs`:same?'':x.odds.toFixed(2)}</span>${x.has===L.length?`<button data-book="${esc(x.n)}" aria-pressed="${S.book===x.n}">${S.book===x.n?'In use':'Use'}</button>`:''}</div>`).join('');
+    if(!R.length)h+='<p class="msg">The odds feed has no Australian prices for these legs right now. Type in your bookie\'s odds instead, or try closer to the game.</p>';
+    h+='</div>'}
+  box.innerHTML=h;const c=demo?0:await priceCost(),b=$('compare');if(b)b.textContent=`${got.length===L.length?'Refresh prices':'Find the best bookie'}, ${c?`up to ${c} credit${c>1?'s':''}`:'no credits'}`;
+}
+const bestFor=l=>{const e=Object.entries((S.cmp&&S.cmp.prices[l.id])||{}).sort((a,b)=>b[1]-a[1]);return e.length?`<div class="small num">Best: <b>${e[0][1].toFixed(2)}</b> at ${esc(e[0][0])}</div>`:''};
 const resultCost=()=>{const n=Date.now();return 2*new Set(Object.values(S.picks).filter(l=>l.won==null&&l.kind!=='prop'&&n-Date.parse(l.start)>3*HOUR&&n-Date.parse(l.start)<3*DAY).map(l=>l.sport)).size};
 
 // ---- screens
@@ -352,8 +401,8 @@ const slipLegs=()=>S.slip.map(id=>(S.scan&&S.scan.legs.find(l=>l.id===id))||S.pi
 function drawSlip(){
   const L=slipLegs();
   if(!L.length){$('slip').innerHTML='<h2>Your slip is empty</h2><p class="mute">Tap + beside a leg, or use one of the suggested multis. Then enter your bookie\'s odds here to see if the price is worth it.</p><button data-tab="legs" class="go">Go to Legs</button>';return}
-  $('slip').innerHTML=`<div><h2>Check your bookie's price</h2><p class="small mute">Enter the decimal odds for each leg, such as 1.18.</p></div><div>${L.map((l,i)=>`<div class="price"><div><b>${esc(l.pick)}</b><div class="small mute num">${pct(l.prob)} chance, needs above ${(1/l.prob).toFixed(2)}</div></div><input type="text" inputmode="decimal" id="odds${i}" data-odds="${esc(l.id)}" value="${esc(S.odds[l.id]||'')}" placeholder="Odds" aria-label="Odds for ${esc(l.pick)}"><button class="x" data-rm="${esc(l.id)}" aria-label="Remove ${esc(l.pick)}">✕</button><div class="v small" id="v${i}"></div></div>`).join('')}</div><div id="total"></div>`;
-  drawVerdicts();
+  $('slip').innerHTML=`<div><h2>Check your bookie's price</h2><p class="small mute">${S.book?`Using ${esc(S.book)} prices. `:''}Find the best bookie below, or type the decimal odds yourself, such as 1.18.</p></div><div>${L.map((l,i)=>`<div class="price"><div><b>${esc(l.pick)}</b><div class="small mute num">${pct(l.prob)} chance, needs above ${(1/l.prob).toFixed(2)}</div>${bestFor(l)}</div><input type="text" inputmode="decimal" id="odds${i}" data-odds="${esc(l.id)}" value="${esc(S.odds[l.id]||'')}" placeholder="Odds" aria-label="Odds for ${esc(l.pick)}"><button class="x" data-rm="${esc(l.id)}" aria-label="Remove ${esc(l.pick)}">✕</button><div class="v small" id="v${i}"></div></div>`).join('')}</div><div id="cmp"></div><div id="total"></div>`;
+  drawVerdicts();drawCompare();
 }
 const priceOf=id=>{const p=parseFloat(String(S.odds[id]||'').replace(',','.').replace('$',''));return p>1&&p<1000?p:0};
 function drawVerdicts(){
@@ -369,8 +418,8 @@ function drawVerdicts(){
 function track(){
   const L=slipLegs(),id=L.map(l=>l.id).sort().join('||');
   for(const l of L)if(!S.picks[l.id]){const{hits,...k}=l;S.picks[l.id]={...k,won:null}}
-  if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
-  save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};save('slip',S.slip);save('odds',S.odds);go('record');
+  if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),book:S.book,legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
+  save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};S.book='';save('book','');save('slip',S.slip);save('odds',S.odds);go('record');
 }
 function drawRecord(note){
   const done=Object.values(S.picks).filter(l=>l.won===0||l.won===1),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
@@ -382,11 +431,13 @@ function drawRecord(note){
   h+=bars('Player legs by mark',['GOOD','CHECK','AVOID'].map(k=>[k[0]+k.slice(1).toLowerCase(),done.filter(l=>l.kind==='prop'&&l.status===k)]));
   if(n<200)h+=`<p class="msg">${n?`${n} settled leg${n>1?'s':''} so far. `:''}Wait for about 200 before trusting these numbers.</p>`;
   h+=`<div><h3>Paper multis</h3>${RD.length?`<p class="small mute num">${RD.length} settled, ${Math.round(avg(RD,r=>r.won)*100)}% won, ${ret>=0?'+':''}${pct(ret)} return per $1 staked</p>`:''}${R.length?R.map(r=>trk(r)).join(''):'<p class="mute">None yet. Price a slip, then track it here.</p>'}</div>`;
+  const T={},Q=Object.values(S.seen);for(const q of Q){const mx=Math.max(...Object.values(q));for(const[n,p]of Object.entries(q)){T[n]=T[n]||[0,0];T[n][1]++;if(p===mx)T[n][0]++}}
+  if(Q.length)h+=`<div><h3>Who pays best</h3><p class="small mute">How often each bookie had the top price, ties included, across ${Q.length} leg${Q.length>1?'s':''} you compared.</p>${Object.entries(T).sort((a,b)=>b[1][0]/b[1][1]-a[1][0]/a[1][1]||b[1][1]-a[1][1]).slice(0,8).map(([n,[w,t]])=>`<div class="bk"><b class="grow">${esc(n)}</b><span class="num">${w} of ${t}</span></div>`).join('')}</div>`;
   $('record').innerHTML=h;
 }
 function trk({m,won,odds}){
   const now=Date.now(),W={1:['GOOD','Won'],0:['AVOID','Lost'],void:['CHECK','Void']}[won];
-  return`<div class="trk"><div class="row"><b class="grow num">${m.legs.length} legs at ${Number.isFinite(odds)?odds.toFixed(2):'–'}</b>${W?`<span class="tag ${W[0]}">${W[1]}</span>`:'<span class="small mute">Waiting</span>'}<button data-untrack="${esc(m.id)}" aria-label="Delete this multi">✕</button></div><ul>${m.legs.map(id=>{const l=S.picks[id];if(!l)return'';const t={1:'won',0:'lost',void:'void'}[l.won]||'',a=now-Date.parse(l.start),ask=l.won==null&&l.kind==='prop'&&a>(STATS[l.sport]?3*DAY:4*HOUR)||l.won==null&&l.kind!=='prop'&&a>3*DAY;
+  return`<div class="trk"><div class="row"><b class="grow num">${m.legs.length} legs at ${Number.isFinite(odds)?odds.toFixed(2):'–'}${m.book?` <span class="small mute">${esc(m.book)}</span>`:''}</b>${W?`<span class="tag ${W[0]}">${W[1]}</span>`:'<span class="small mute">Waiting</span>'}<button data-untrack="${esc(m.id)}" aria-label="Delete this multi">✕</button></div><ul>${m.legs.map(id=>{const l=S.picks[id];if(!l)return'';const t={1:'won',0:'lost',void:'void'}[l.won]||'',a=now-Date.parse(l.start),ask=l.won==null&&l.kind==='prop'&&a>(STATS[l.sport]?3*DAY:4*HOUR)||l.won==null&&l.kind!=='prop'&&a>3*DAY;
     return`<li>${esc(l.pick)} <span class="small ${l.won===1?'GOOD':l.won===0?'AVOID':'mute'}">${t||when(l.start)}</span>${ask?`<div class="ask"><button data-mark="${esc(id)}" data-w="1">Won</button><button data-mark="${esc(id)}" data-w="0">Lost</button><button data-mark="${esc(id)}" data-w="void">Void</button></div>`:''}</li>`}).join('')}</ul></div>`}
 function drawSettings(){$('keybox').hidden=$('demobox').hidden=framed;$('demo').checked=demo;$('apikey').value='';$('apikey').placeholder=store.get('key','')?'Key saved. Paste a new one to replace it':'Paste your key';$('backup').value='';$('setmsg').textContent=''}
 
@@ -400,18 +451,19 @@ document.addEventListener('click',async e=>{
   else if(d.filter){S.filter=d.filter;drawLegs()}
   else if(d.add){const y=scrollY;toggleSlip(d.add);drawLegs();scrollTo(0,y)}
   else if(d.use!=null){S.slip=buildMultis(S.scan.legs)[+d.use].legs.map(l=>l.id);save('slip',S.slip);go('slip')}
+  else if(d.book)useBook(d.book);
   else if(d.rm){toggleSlip(d.rm);drawSlip()}
   else if(d.untrack){S.multis=S.multis.filter(m=>m.id!==d.untrack);save('multis',S.multis);drawRecord()}
   else if(d.mark){S.picks[d.mark].won=d.w==='void'?'void':+d.w;save('picks',S.picks);drawRecord()}
   else switch(b.id){
-    case'gear':go('settings');break;case'run':runScan();break;case'again':listGames();break;case'track':track();break;
+    case'gear':go('settings');break;case'run':runScan();break;case'again':listGames();break;case'track':track();break;case'compare':b.disabled=true;b.textContent='Getting prices…';await compare();break;
     case'all':{const G=S.games.filter(g=>onDay(g.ev.commence_time,S.day));S.sel=new Set(S.sel.size===G.length?[]:G.map(g=>g.ev.id));drawScan();break}
     case'check':b.disabled=true;b.textContent='Checking…';await checkResults();break;
     case'savekey':{const k=$('apikey').value.trim();if(!k){$('setmsg').textContent='Paste your key first.';break}store.set('key',k);demo=false;store.set('demo',false);readState();credits();go('scan');listGames();break}
     case'delkey':store.del('key');drawSettings();$('setmsg').textContent='Key removed from this device.';break;
     case'copyb':{const t=JSON.stringify({picks:S.picks,multis:S.multis});$('backup').value=t;try{await navigator.clipboard.writeText(t);$('setmsg').textContent='Backup copied.'}catch{$('backup').select();$('setmsg').textContent='Press and hold the text to copy it.'}break}
     case'restore':try{const x=JSON.parse($('backup').value);if(typeof x.picks!=='object'||!x.picks||!Array.isArray(x.multis))throw 0;S.picks=x.picks;S.multis=x.multis;save('picks',S.picks);save('multis',S.multis);$('setmsg').textContent='Backup restored.'}catch{$('setmsg').textContent="That doesn't look like a backup from this app."}break;
-    case'wipe':if(b.dataset.sure){S.picks={};S.multis=[];save('picks',{});save('multis',[]);delete b.dataset.sure;b.textContent='Clear all saved picks';$('setmsg').textContent='Saved picks cleared.'}else{b.dataset.sure=1;b.textContent='Tap again to clear everything'}
+    case'wipe':if(b.dataset.sure){S.picks={};S.multis=[];S.seen={};save('seen',{});save('picks',{});save('multis',[]);delete b.dataset.sure;b.textContent='Clear all saved picks';$('setmsg').textContent='Saved picks cleared.'}else{b.dataset.sure=1;b.textContent='Tap again to clear everything'}
   }
 });
 document.addEventListener('change',e=>{const t=e.target;
@@ -419,7 +471,7 @@ document.addEventListener('change',e=>{const t=e.target;
   else if(t.id==='cut'){S.cut=+t.value;saveUi()}
   else if(t.id==='saver'){S.saver=t.checked;saveUi();drawRun()}
   else if(t.id==='demo'){demo=t.checked;store.set('demo',demo);readState();seed();credits();go('scan');listGames()}});
-document.addEventListener('input',e=>{const id=e.target.dataset.odds;if(id){S.odds[id]=e.target.value;save('odds',S.odds);drawVerdicts()}});
+document.addEventListener('input',e=>{const id=e.target.dataset.odds;if(id){S.odds[id]=e.target.value;S.book='';save('book','');save('odds',S.odds);drawVerdicts()}});
 
 // ---- sample mode: every team, player and price here is invented
 const at=(d,h)=>{const t=targetDay(d);t.setHours(h);return t.toISOString()};
@@ -429,11 +481,12 @@ function sample(path){
   const G=SG(),p=path.split('/');
   if(!path)return[{key:'basketball_nba'},{key:'americanfootball_nfl'}];
   if(p[2]==='events'&&!p[3])return G.filter(g=>g.sport===p[1]);if(p[2]==='scores')return[];
-  if(p[2]==='odds')return G.filter(g=>g.sport===p[1]).map(g=>({...g,bookmakers:[0,1,2,3,4].map(i=>({key:'b'+i,markets:[{key:'h2h',outcomes:[{name:g.home_team,price:px(g.p+i*.002)},{name:g.away_team,price:px(1-g.p)}]}]}))}));
+  if(p[2]==='odds')return G.filter(g=>g.sport===p[1]).map(g=>({...g,bookmakers:[0,1,2,3,4].map(i=>({key:'b'+i,title:'Sample Bookie '+(i+1),markets:[{key:'h2h',outcomes:[{name:g.home_team,price:px(g.p+i*.002)},{name:g.away_team,price:px(1-g.p)}]}]}))}));
   const g=G.find(x=>x.id===p[3]),nba=g.sport==='basketball_nba',K=nba?['player_points','player_rebounds']:['player_reception_yds','player_rush_yds'];
   const ladder=(who,mean)=>Array.from({length:12},(_,i)=>Math.floor(mean*(.35+i*.06))+.5).map(pt=>({name:'Over',description:who,point:pt,price:px(Math.min(.97,cdf((mean-pt)/(mean*.34))))}));
   const H=[-12.5,-9.5,-6.5,-3.5,-1.5,2.5,5.5,8.5].flatMap(l=>{const q=cdf((l+(g.p-.5)*26)/11);return[{name:g.home_team,point:l,price:px(q)},{name:g.away_team,point:-l,price:px(1-q)}]});
-  return{...g,bookmakers:[0,1,2].map(i=>({key:'u'+i,markets:[{key:K[0]+'_alternate',outcomes:ladder(g.p1,g.m1)},{key:K[1]+'_alternate',outcomes:ladder(g.p2,g.m2)},{key:'alternate_spreads',outcomes:H}]}))};
+  const lift=(O,i)=>O.map(o=>({...o,price:+(o.price*(1+((i*7+o.price*100)%4)*.008)).toFixed(2)}));
+  return{...g,bookmakers:[0,1,2].map(i=>({key:'u'+i,title:'Sample Bookie '+(i+1),markets:[{key:K[0]+'_alternate',outcomes:lift(ladder(g.p1,g.m1),i)},{key:K[1]+'_alternate',outcomes:lift(ladder(g.p2,g.m2),i)},{key:'alternate_spreads',outcomes:H}]}))};
 }
 function sampleStats(sport){
   const nba=sport==='basketball_nba',pl={},G=SG().filter(g=>g.sport===sport),off={'Jonah Vale':.55,'Theo Marchetti':.84};
