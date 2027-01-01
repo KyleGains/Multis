@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import statistics
 import sys
 import unicodedata
 import urllib.error
@@ -49,7 +50,8 @@ def num(x):
 
 def collect(sport, year):
     found, latest, teams, games = {}, "", set(), {}
-    for r in rows((NBA if sport == "nba" else NFL).format(year)):
+    table = list(rows((NBA if sport == "nba" else NFL).format(year)))
+    for r in table:
         if sport == "nba":
             when = r["game_date"]
             latest = max(latest, when)
@@ -81,7 +83,97 @@ def collect(sport, year):
     # two players sharing a name can't be told apart, so neither is used
     players = {n: sorted(next(iter(p.values())), key=lambda g: g[0])[-KEEP:] for n, p in found.items() if len(p) == 1}
     return {"latest": latest, "players": players, "teams": sorted(teams)[-600:],
-            "games": sorted(games.values())[-200:]}
+            "games": sorted(games.values())[-200:],
+            **(nba_form(table) if sport == "nba" else {})}
+
+
+STATS = ("points", "rebounds", "assists")
+# absences for these reasons are not injuries
+NOT_INJURY = ("COACH", "SUSPEN", "REST", "PERSONAL", "NOT WITH TEAM", "TRADE", "G LEAGUE")
+INJURIES = "https://site.api.espn.com/apis/site/v2/sports/{}/injuries"
+
+
+def nba_form(table):
+    """For the app's second opinion: each player's averages, recent trend and absences, and how
+    much each opponent allows. The app turns these into a chance for any line."""
+    table = [r for r in table if r["season_type"] in ("2", "3", "5")]
+    dates, by_player, allowed = {}, {}, {}
+    for r in table:
+        dates.setdefault(r["team_abbreviation"], set()).add(r["game_date"])
+    dates = {t: sorted(d) for t, d in dates.items() if len(d) > 5}   # leaves out All-Star teams
+    for r in table:
+        if r["team_abbreviation"] in dates:
+            by_player.setdefault(r["athlete_id"], {})[r["game_date"]] = r
+    players, seen = {}, {}
+    for rows_by_date in by_player.values():
+        played = [rows_by_date[d] for d in sorted(rows_by_date)
+                  if rows_by_date[d]["did_not_play"] != "true" and num(rows_by_date[d]["minutes"])]
+        for r in played:
+            opp = plain_name(r["opponent_team_display_name"]).split()[-1]
+            for k in STATS:
+                day = allowed.setdefault(opp, {}).setdefault(k, {})
+                day[r["game_date"]] = day.get(r["game_date"], 0) + num(r[k])
+        if not played:
+            continue
+        last = played[-1]
+        name = plain_name(last["athlete_display_name"])
+        seen[name] = seen.get(name, 0) + 1
+        team = last["team_abbreviation"]
+
+        def missed(after, before):
+            return sum(1 for d in dates[team] if after < d < before and not (
+                d in rows_by_date and any(w in rows_by_date[d]["reason"].upper() for w in NOT_INJURY)))
+
+        # games played since the last absence of two or more team games
+        back, gap = None, missed(last["game_date"], "9999")
+        if gap >= 2:
+            back = [0, gap]   # still out: the next game would be the first back
+        else:
+            for i in range(len(played) - 1, 0, -1):
+                if played[i]["team_abbreviation"] != played[i - 1]["team_abbreviation"]:
+                    break
+                gap = missed(played[i - 1]["game_date"], played[i]["game_date"])
+                if gap >= 2:
+                    back = [len(played) - i, gap]
+                    break
+        mins = [num(r["minutes"]) for r in played]
+        info = {"n": len(played), "t": plain_name(last["team_display_name"]).split()[-1],
+                "name": last["athlete_display_name"],
+                "m": round(statistics.mean(mins[-5:]) / statistics.mean(mins), 4)}
+        if back and back[0] <= 2:
+            info["back"] = back
+        if len(played) >= 2:
+            weight = [0.94 ** (len(played) - 1 - i) for i in range(len(played))]
+            for k in STATS:
+                v = [num(r[k]) for r in played]
+                info[k] = [round(x, 4) for x in (statistics.mean(v), max(statistics.stdev(v), 1), statistics.mean(v[-5:]),
+                                                 sum(a * b for a, b in zip(weight, v)) / sum(weight))]
+        players[name] = info
+    opp = {t: {k: statistics.mean(d.values()) for k, d in x.items()} for t, x in allowed.items()
+           if len(x["points"]) >= 8}
+    league = {k: statistics.mean(x[k] for x in opp.values()) for k in STATS} if opp else {}
+    return {"form": {n: i for n, i in players.items() if seen[n] == 1},
+            "opp": {t: {k: round(x[k] / league[k] - 1, 4) for k in STATS} for t, x in opp.items()}}
+
+
+def injuries():
+    out = {"time": datetime.now(timezone.utc).isoformat()}
+    for sport, path in (("nba", "basketball/nba"), ("nfl", "football/nfl")):
+        try:
+            with urllib.request.urlopen(INJURIES.format(path), timeout=60) as r:
+                data = json.load(r)
+            out[sport] = {}
+            for team in data["injuries"]:
+                for i in team["injuries"]:
+                    d = i.get("details") or {}
+                    what = " ".join(x for x in (d.get("side"), d.get("type"), d.get("detail"))
+                                    if x and x != "Not Specified")
+                    out[sport][plain_name(i["athlete"]["displayName"])] = [
+                        i.get("status", ""), what, i.get("date", "")[:10], d.get("returnDate", "")]
+            print(f"{sport} injuries: {len(out[sport])} players")
+        except (OSError, KeyError, ValueError, TypeError) as e:
+            print(f"{sport} injuries unavailable ({e})")
+    return out
 
 
 def main():
@@ -97,6 +189,7 @@ def main():
             data = {"latest": "", "players": {}, "teams": [], "games": []}
         (OUT / f"{sport}.json").write_text(json.dumps(data, separators=(",", ":")))
         print(f'{sport} {year}: {len(data["players"])} players, {len(data["games"])} results, up to {data["latest"]}')
+    (OUT / "injuries.json").write_text(json.dumps(injuries(), separators=(",", ":")))
 
 
 if __name__ == "__main__":
