@@ -210,7 +210,7 @@ const DONE=/^(out|injured reserve|ir|suspen|physically|reserve)/i,DOUBT=/doubtfu
 function judge(l,data,inj){
   if(l.s0==null){l.s0=l.status;l.w0=l.warn}
   let s=l.s0,w=l.w0?[l.w0]:[];const up=x=>{if(x==='AVOID'||s==='GOOD')s=x};
-  l.news='';l.back=null;const key=STATS[l.sport],I=inj&&inj[key]||{};
+  l.news='';l.back=null;l.out=false;const key=STATS[l.sport],I=inj&&inj[key]||{};
   if(l.kind==='prop'){
     if(l.sport==='basketball_nba'&&data&&data.form){
       const f=data.form[plainName(l.player)],q=statChance(data,l);l.sp=q;
@@ -220,7 +220,7 @@ function judge(l,data,inj){
       if(f&&f.back){l.back=[f.back[0]+1,f.back[1]];if(f.back[1]>=5&&f.back[0]<2){up('CHECK');w.push('players often fall short this soon after a long absence')}}}
     const i=I[plainName(l.player)];
     if(i){const t=`${i[0]}${i[1]?': '+i[1].toLowerCase():''}`;l.news=t;
-      if(DONE.test(i[0])){up('AVOID');w.push('listed as out')}else if(DOUBT.test(i[0])){up('AVOID');w.push('listed as doubtful')}else{up('CHECK');w.push('on the injury list, so he may not play')}}
+      if(DONE.test(i[0])){l.out=true;up('AVOID');w.push('listed as out')}else if(DOUBT.test(i[0])){up('AVOID');w.push('listed as doubtful')}else{up('CHECK');w.push('on the injury list, so he may not play')}}
   }else if(l.sport==='basketball_nba'&&data&&data.form){ // team legs: name big scorers who may miss out
     const t=nick(l.kind==='h2h'?l.pick:l.team),who=Object.entries(I).filter(([n])=>{const f=data.form[n];return f&&f.t===t&&f.points&&f.points[0]>=15}).map(([n,i])=>`${data.form[n].name} ${i[0].toLowerCase()}`);
     if(who.length)l.news=who.join(', ')}
@@ -408,7 +408,7 @@ function freeHandicaps(ev,sport,min,F,by){ // only the main line is priced, so o
 const REC_MIN=.8; // the record only saves and counts legs at or above this
 const BANDS=[.5,.6,.7,.8,.85,.9,.95,1.0001],bandOf=p=>BANDS.findIndex((b,i)=>p>=b&&p<BANDS[i+1]);
 function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result
-  if(l.prob<REC_MIN)return;
+  if(l.prob<REC_MIN||l.out)return;
   if(l.kind==='prop'&&!STATS[l.sport])return; // no free results to check these against
   const b=bandOf(l.prob),k={h2h:'w',handicap:'h',prop:'p'}[l.kind],who=k==='w'?l.pick:k==='h'?l.team:l.player,st=l.stat||'';if(b<0)return;
   const key=[l.ev,k,who,st,b].join('|');if(log.rows[key])return;
@@ -416,6 +416,13 @@ function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result
   log.rows[key]=[l.ev,k,who,st,k==='w'?0:k==='h'?l.line:l.target,+l.prob.toFixed(4),l.won==null?null:l.won,l.sp==null||l.est||l.mix?null:+l.sp.toFixed(4)];
 }
 const rowLeg=(r,g)=>({ev:r[0],sport:g[0],start:g[1],home:g[2],away:g[3],kind:{w:'h2h',h:'handicap',p:'prop'}[r[1]],pick:r[2],team:r[2],line:r[4],player:r[2],stat:r[3],target:r[4]});
+// Recorded legs for players now ruled out. Only games still to start: a player hurt during a game is
+// listed as out afterwards too, and his legs there should stand.
+function ruledOut(log,picks,sport,list,now,keep){ // returns the record rows and picks to remove
+  const out=n=>{const i=list[plainName(n)];return!!i&&DONE.test(i[0])};
+  return{rows:Object.entries(log.rows).filter(([,r])=>{const g=log.games[r[0]];return r[1]==='p'&&r[6]==null&&g&&g[0]===sport&&Date.parse(g[1])>now&&out(r[2])}).map(x=>x[0]),
+    picks:Object.values(picks).filter(l=>l.kind==='prop'&&l.won==null&&l.sport===sport&&Date.parse(l.start)>now&&!keep.has(l.id)&&out(l.player)).map(l=>l.id)};
+}
 // Handicaps count once per game: the likeliest one, or every one tied with it at the percentage shown.
 function lesserHandicaps(H){ // H: [key, sport, start, home, away, chance] for each handicap; returns the keys to leave out
   const game=h=>[h[1],etDate(h[2]),h[3],h[4]].join('|'),shown=h=>Math.round(h[5]*100),top={};
@@ -532,11 +539,24 @@ async function injuries(sport,fresh){
   catch{try{const r=await fetch('stats/injuries.json',{cache:'no-cache',signal:wait(12000)});const x=await r.json();if(x[k])d=x}catch{}}
   if(d)injMem[k]={t:Date.now(),d};return d;
 }
+function clearOut(sport,list){ // legs in a paper multi or on the slip stay, so those still settle
+  const x=ruledOut(S.log,S.picks,sport,list,Date.now(),new Set([...S.slip,...S.multis.flatMap(m=>m.legs)]));
+  for(const k of x.rows)delete S.log.rows[k];for(const k of x.picks)delete S.picks[k];
+  const n=x.rows.length+x.picks.length;if(n){save('log',S.log);save('picks',S.picks)}return n;
+}
+async function recordNews(){ // when the record is opened
+  if(demo)return;let n=0;
+  for(const s of Object.keys(STATS)){const up=t=>Date.parse(t)>Date.now();
+    if(!Object.values(S.log.rows).some(r=>{const g=S.log.games[r[0]];return r[1]==='p'&&r[6]==null&&g&&g[0]===s&&up(g[1])})&&!Object.values(S.picks).some(l=>l.kind==='prop'&&l.won==null&&l.sport===s&&up(l.start)))continue;
+    const i=await injuries(s);if(i&&i[STATS[s]])n+=clearOut(s,i[STATS[s]])}
+  if(n&&S.tab==='record')drawRecord();
+}
 // re-check every saved upcoming leg against the latest news; costs no odds credits
 async function applyNews(legs,fresh){
   let time=null,live=true,ok=false;
   for(const s of Object.keys(STATS)){const L=legs.filter(l=>l.sport===s&&Date.parse(l.start)>Date.now());if(!L.length)continue;
     const[d,i]=[await stats(s),await injuries(s,fresh)];if(i&&i[STATS[s]]){ok=true;live=live&&!!i.live;time=!time||i.time<time?i.time:time}
+    if(!demo&&i&&i[STATS[s]])clearOut(s,i[STATS[s]]);
     for(const l of L)judge(l,d,i)}
   S.news=ok?{time,live}:{time:null};save('news',S.news);
 }
@@ -582,7 +602,7 @@ async function finish(C,legs,notes,got,by){
     S.scan={time:new Date().toISOString(),cut:S.cut,free:free()&&by||'',games:C.length,legs,notes};save('scan',S.scan);
     for(const l of legs)logLeg(S.log,l);save('log',S.log);
     keepPrices(got);if(!S.slip.length){S.odds={};S.book='';save('odds',{});save('book','')}
-    for(const l of legs)if(l.prob>=REC_MIN&&!S.picks[l.id]&&(l.kind!=='prop'||STATS[l.sport])){const{hits,s0,w0,...k}=l;S.picks[l.id]={...k,won:null}}
+    for(const l of legs)if(l.prob>=REC_MIN&&!l.out&&!S.picks[l.id]&&(l.kind!=='prop'||STATS[l.sport])){const{hits,s0,w0,...k}=l;S.picks[l.id]={...k,won:null}}
     save('picks',S.picks);S.filter='ALL';say('');S.busy=false;go('legs');
 }
 const CORE='https://sports.core.api.espn.com/v2/sports/';
@@ -721,7 +741,7 @@ const bestFor=l=>{const e=Object.entries(mineOf(l)).sort((a,b)=>b[1]-a[1])[0],al
 // ---- screens
 const credits=()=>{$('credits').textContent=demo?'Sample data':S.left!=null?`${S.left} credits left`:''};
 function go(t){S.tab=t;for(const s of['scan','legs','value','slip','record','settings'])$(s).hidden=s!==t;drawTabs();
-  ({scan:drawScan,legs:drawLegs,value:()=>drawValue(),slip:drawSlip,record:()=>drawRecord(),settings:drawSettings})[t]();scrollTo(0,0)}
+  ({scan:drawScan,legs:drawLegs,value:()=>drawValue(),slip:drawSlip,record:()=>{drawRecord();recordNews()},settings:drawSettings})[t]();scrollTo(0,0)}
 function drawTabs(){$('tabs').innerHTML=[['scan','Scan'],['legs','Legs'],['value','Value'],['slip','Slip'+(S.slip.length?` (${S.slip.length})`:'')],['record','Record']].map(([k,n])=>`<button data-tab="${k}"${S.tab===k?' aria-current="page"':''}>${n}</button>`).join('')}
 function drawScan(){
   const b=$('banner');b.hidden=!(demo||!store.get('key','')&&!free());
@@ -814,15 +834,15 @@ function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
   const M=Object.entries(logSummary(S.log,f.s,lo,hi)).sort((a,b)=>b[1].n-a[1].n||b[1].wait-a[1].wait),n=sum(M.map(m=>m[1].n)),hit=sum(M.map(m=>m[1].hit)),pr=sum(M.map(m=>m[1].p)),wait=sum(M.map(m=>m[1].wait));
   const seg=(at,L,cur)=>`<div class="seg" role="group">${L.map(([v,t])=>`<button data-${at}="${v}" aria-pressed="${String(cur)===String(v)}">${t}</button>`).join('')}</div>`;
-  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band. Handicaps count once per game: the highest percentage, plus any tied with it.</p></div>`;
+  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band. Handicaps count once per game: the highest percentage, plus any tied with it. Players ruled out before a game are removed.</p></div>`;
   if(sp.length>1)h+=seg('ms',[['','All'],...sp.map(s=>[s,SPORTS[s]])],f.s);
   h+=seg('mr',RANGES.map((x,i)=>[i,x[0]]),f.r);
   h+=`<div class="tiles"><div><b class="num GOOD">${hit}</b><span class="small mute">hit</span></div><div><b class="num AVOID">${n-hit}</b><span class="small mute">missed</span></div><div><b class="num">${n?Math.round(hit/n*100)+'%':'–'}</b><span class="small mute">${n?`expected ${Math.round(pr/n*100)}%`:'hit rate'}</span></div></div>`;
   h+=`<p class="small mute">${wait?`${wait} leg${wait>1?'s':''} waiting for results. `:''}Results are checked free when you open this page, usually soon after each game ends. Black or white mark on each bar: expected.</p>`;
   {const[n,a,b]=duel(S.log);if(n)h+=`<p class="msg"><b>Market or stats?</b> ${n<200?`${n} of 200 NBA player legs settled. After that, this shows which percentage has been closer.`:Math.abs(a-b)/n<.002?`Too close to call after ${n} legs.`:`${a<b?'The market':'The stats'} percentage has been closer over ${n} legs.`}</p>`}
   if(!M.length)h+='<p class="msg">Nothing recorded in this range yet. Run a scan and legs at 80% or better fill in by themselves.</p>';
-  h+=M.map(([m,t])=>{const T=trend(t),q=t.rows.sort((a,b)=>S.log.games[b[0]][1]<S.log.games[a[0]][1]?-1:S.log.games[b[0]][1]>S.log.games[a[0]][1]?1:b[5]-a[5]).slice(0,60);
-    return`<details class="mk"><summary><div class="row"><b class="grow">${esc(m)}</b><span class="tag ${T[0]}">${t.n?T[1]:'Waiting'}</span></div>${t.n?`<div class="hb" role="img" aria-label="${pct(t.hit/t.n)} hit, ${pct(t.p/t.n)} expected"><i style="width:${t.hit/t.n*100}%"></i><u style="left:calc(${t.p/t.n*100}% - 1px)"></u></div><div class="small num"><b>${Math.round(t.hit/t.n*100)}%</b> hit, ${Math.round(t.p/t.n*100)}% expected <span class="mute">· ${t.hit} hit, ${t.n-t.hit} missed</span></div>`:`<div class="small mute">${t.wait} leg${t.wait>1?'s':''} waiting</div>`}</summary><ul>${q.map(r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];return`<li><span class="grow">${esc(nm)}<br><span class="small mute">${esc(g[2])} v ${esc(g[3])}</span></span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`}).join('')}</ul>${t.rows.length>60?`<p class="small mute">Showing the latest 60 of ${t.rows.length}.</p>`:''}</details>`}).join('');
+  h+=M.map(([m,t])=>{const T=trend(t),q=t.rows.sort((a,b)=>S.log.games[b[0]][1]<S.log.games[a[0]][1]?-1:S.log.games[b[0]][1]>S.log.games[a[0]][1]?1:b[5]-a[5]);
+    return`<details class="mk"><summary><div class="row"><b class="grow">${esc(m)}</b><span class="tag ${T[0]}">${t.n?T[1]:'Waiting'}</span></div>${t.n?`<div class="hb" role="img" aria-label="${pct(t.hit/t.n)} hit, ${pct(t.p/t.n)} expected"><i style="width:${t.hit/t.n*100}%"></i><u style="left:calc(${t.p/t.n*100}% - 1px)"></u></div><div class="small num"><b>${Math.round(t.hit/t.n*100)}%</b> hit, ${Math.round(t.p/t.n*100)}% expected <span class="mute">· ${t.hit} hit, ${t.n-t.hit} missed</span></div>`:`<div class="small mute">${t.wait} leg${t.wait>1?'s':''} waiting</div>`}</summary><ul>${q.map(r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];return`<li><span class="grow">${esc(nm)}<br><span class="small mute">${esc(g[2])} v ${esc(g[3])}</span></span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`}).join('')}</ul></details>`}).join('');
   return h;
 }
 const recTabs=()=>`<div class="seg" role="group" aria-label="Record">${[['mine','My picks'],['all','All markets']].map(([k,t])=>`<button data-rec="${k}" aria-pressed="${(S.rec||'mine')===k}">${t}</button>`).join('')}</div>`;
