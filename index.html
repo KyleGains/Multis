@@ -247,6 +247,14 @@ function multiResult(m,picks){ // void legs drop out, as most bookmakers settle 
   const won=live.some(l=>l.won===0)?0:L.length&&(!live.length||m.total&&live.length<L.length)?'void':live.every(l=>l.won===1)?1:null;
   return{won,prob,odds:m.total||odds};
 }
+// paper money: every tracked multi has a stake (25 unless set); a void multi gives the stake back
+const stakeOf=m=>m.stake>0?m.stake:25,money=x=>(x<0?'-':'')+'$'+Math.abs(x).toFixed(2);
+function paperMoney(R){ // R: [{m, won, odds}]
+  const t={staked:0,back:0,waiting:0,open:0,won:0,lost:0};
+  for(const{m,won,odds}of R){const k=stakeOf(m);
+    if(won===1&&odds>1){t.staked+=k;t.back+=k*odds;t.won++}else if(won===0){t.staked+=k;t.lost++}else if(won==null){t.waiting+=k;t.open++}}
+  t.net=t.back-t.staked;return t;
+}
 // which market holds a leg, and what each bookmaker pays for exactly that leg
 const legMarket=l=>l.kind==='h2h'?'h2h':l.kind==='handicap'?'alternate_spreads':Object.keys(PROPS[l.sport][1]).find(k=>PROPS[l.sport][1][k]===l.stat)+(l.sport==='aussierules_afl'?'_over':'_alternate');
 const AU_BOOKS=new Set('betr_au betright bet365_au dabble_au ladbrokes_au neds picklebet_au playup pointsbetau sportsbet swiftbet tab tabtouch unibet'.split(' '));
@@ -325,8 +333,8 @@ const framed=window.top!==window,API='https://api.the-odds-api.com/v4/sports';
 const store={get(k,d){try{const v=localStorage.getItem('multis:'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('multis:'+k,JSON.stringify(v));return true}catch{return false}},del(k){try{localStorage.removeItem('multis:'+k)}catch{}}};
 let demo=framed||store.get('demo',false);
 const ns=k=>(demo?'demo:':'')+k,load=(k,d)=>store.get(ns(k),d),save=(k,v)=>store.set(ns(k),v);
-const S={tab:'scan',day:1,kinds:{h2h:true,prop:true,handicap:true},cut:.85,saver:true,au:true,any:true,minp:1.1,games:[],sel:new Set(),filter:'ALL',scan:null,slip:[],odds:{},picks:{},multis:[],left:null,busy:false,...store.get('ui',{})};
-const saveUi=()=>store.set('ui',{day:S.day,kinds:S.kinds,cut:S.cut,saver:S.saver,au:S.au,any:S.any,minp:S.minp});
+const S={tab:'scan',day:1,kinds:{h2h:true,prop:true,handicap:true},cut:.85,saver:true,au:true,any:true,minp:1.1,stk:25,games:[],sel:new Set(),filter:'ALL',scan:null,slip:[],odds:{},picks:{},multis:[],left:null,busy:false,...store.get('ui',{})};
+const saveUi=()=>store.set('ui',{day:S.day,kinds:S.kinds,cut:S.cut,saver:S.saver,au:S.au,any:S.any,minp:S.minp,stk:S.stk});
 const fromPicks=()=>{ // start the record from legs saved before it existed
   const log={games:{},rows:{},tot:{}};
   for(const l of Object.values(load('picks',{})))if(!l.val&&l.home&&l.home!=='A')logLeg(log,l);
@@ -551,7 +559,7 @@ function drawTotal(){
 function track(){
   const L=slipLegs(),id=L.map(l=>l.id).sort().join('||'),total=slipChance(L).same?num(S.total):0;
   for(const l of L)if(!S.picks[l.id]){const{hits,...k}=l;S.picks[l.id]={...k,won:null}}
-  if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),book:S.book,...(total?{total}:{}),legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
+  if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),book:S.book,stake:S.stk,...(total?{total}:{}),legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
   save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};S.book='';clearTotal();save('book','');save('slip',S.slip);save('odds',S.odds);go('record');
 }
 const RANGES=[['All',.5,1],['<80%',.5,.8],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
@@ -583,7 +591,9 @@ function drawRecord(note){
   h+=bars('By chance',[[.65,.8],[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
   h+=bars('Player legs by mark',['GOOD','CHECK','AVOID'].map(k=>[k[0]+k.slice(1).toLowerCase(),done.filter(l=>l.kind==='prop'&&l.status===k)]));
   if(n<200)h+=`<p class="msg">${n?`${n} settled leg${n>1?'s':''} so far. `:''}Wait for about 200 before trusting these numbers.</p>`;
-  h+=`<div><h3>Paper multis</h3>${RD.length?`<p class="small mute num">${RD.length} settled, ${Math.round(avg(RD,r=>r.won)*100)}% won, ${ret>=0?'+':''}${pct(ret)} return per $1 staked</p>`:''}${R.length?R.map(r=>trk(r)).join(''):'<p class="mute">None yet. Price a slip, then track it here.</p>'}</div>`;
+  const W=paperMoney(R);
+  h+=`<div><h3>Paper money</h3><div class="tiles" style="margin-top:8px"><div><b class="num ${W.net>0?'GOOD':W.net<0?'AVOID':''}">${W.net>0?'+':''}${money(W.net)}</b><span class="small mute">up or down</span></div><div><b class="num">${money(W.staked)}</b><span class="small mute">staked on ${W.won+W.lost} settled</span></div><div><b class="num">${money(W.waiting)}</b><span class="small mute">riding on ${W.open}</span></div></div><div class="row" style="margin-top:12px"><label class="grow" for="stake">Paper stake per multi</label><input type="text" inputmode="decimal" id="stake" value="${S.stk}" style="width:90px;text-align:center;font-weight:700"></div></div>`;
+  h+=`<div><h3>Paper multis</h3>${RD.length?`<p class="small mute num">${RD.length} settled, ${W.won} won, ${W.lost} lost, ${ret>=0?'+':''}${pct(ret)} return per $1 staked</p>`:''}${R.length?R.map(r=>trk(r)).join(''):'<p class="mute">None yet. Price a slip, then track it here.</p>'}</div>`;
   const vn=Object.values(S.picks).filter(l=>l.val).length;if(vn){const g=avg(vd,l=>l.won*l.val-1);h+=`<div><h3>Value finds</h3><p class="small mute num">${vd.length?`${vd.length} settled, ${Math.round(avg(vd,l=>l.won)*100)}% won against ${Math.round(avg(vd,l=>l.prob)*100)}% expected, ${g>=0?'+':''}${pct(g)} return per $1 if you had backed each one at the price shown. `:''}${vn-vd.length} waiting. ${vd.length<200?'Too few to trust yet.':''}</p></div>`}
   const T={},Q=Object.values(S.seen);for(const q of Q){const mx=Math.max(...Object.values(q));for(const[n,p]of Object.entries(q)){T[n]=T[n]||[0,0];T[n][1]++;if(p===mx)T[n][0]++}}
   if(Q.length)h+=`<div><h3>Who pays best</h3><p class="small mute">How often each bookie had the top price, ties included, across ${Q.length} leg${Q.length>1?'s':''} you compared.</p>${Object.entries(T).sort((a,b)=>b[1][0]/b[1][1]-a[1][0]/a[1][1]||b[1][1]-a[1][1]).slice(0,8).map(([n,[w,t]])=>`<div class="bk"><b class="grow">${esc(n)}</b><span class="num">${w} of ${t}</span></div>`).join('')}</div>`;
@@ -591,7 +601,7 @@ function drawRecord(note){
 }
 function trk({m,won,odds}){
   const now=Date.now(),W={1:['GOOD','Won'],0:['AVOID','Lost'],void:['CHECK','Void']}[won];
-  return`<div class="trk"><div class="row"><b class="grow num">${m.legs.length} legs at ${Number.isFinite(odds)?odds.toFixed(2):'–'}${m.book?` <span class="small mute">${esc(m.book)}</span>`:''}</b>${W?`<span class="tag ${W[0]}">${W[1]}</span>`:'<span class="small mute">Waiting</span>'}<button data-untrack="${esc(m.id)}" aria-label="Delete this multi">✕</button></div><ul>${m.legs.map(id=>{const l=S.picks[id];if(!l)return'';const t={1:'won',0:'lost',void:'void'}[l.won]||'',a=now-Date.parse(l.start),ask=l.won==null&&l.kind==='prop'&&a>(STATS[l.sport]?3*DAY:4*HOUR)||l.won==null&&l.kind!=='prop'&&a>3*DAY;
+  return`<div class="trk"><div class="row"><b class="grow num">${m.legs.length} legs at ${Number.isFinite(odds)?odds.toFixed(2):'–'}${m.book?` <span class="small mute">${esc(m.book)}</span>`:''}</b>${W?`<span class="tag ${W[0]}">${W[1]}</span>`:'<span class="small mute">Waiting</span>'}<button data-untrack="${esc(m.id)}" aria-label="Delete this multi">✕</button></div><p class="small num">${money(stakeOf(m))} paper stake, ${won===1?`<b class="GOOD">returned ${money(stakeOf(m)*odds)}</b>`:won===0?'<b class="AVOID">returned $0.00</b>':won==='void'?'stake returned':Number.isFinite(odds)?`returns ${money(stakeOf(m)*odds)} if it wins`:''}</p><ul>${m.legs.map(id=>{const l=S.picks[id];if(!l)return'';const t={1:'won',0:'lost',void:'void'}[l.won]||'',a=now-Date.parse(l.start),ask=l.won==null&&l.kind==='prop'&&a>(STATS[l.sport]?3*DAY:4*HOUR)||l.won==null&&l.kind!=='prop'&&a>3*DAY;
     return`<li>${esc(l.pick)} <span class="small ${l.won===1?'GOOD':l.won===0?'AVOID':'mute'}">${t||when(l.start)}</span>${ask?`<div class="ask"><button data-mark="${esc(id)}" data-w="1">Won</button><button data-mark="${esc(id)}" data-w="0">Lost</button><button data-mark="${esc(id)}" data-w="void">Void</button></div>`:''}</li>`}).join('')}</ul></div>`}
 function drawSettings(){$('keybox').hidden=$('demobox').hidden=framed;$('demo').checked=demo;$('apikey').value='';$('apikey').placeholder=store.get('key','')?'Key saved. Paste a new one to replace it':'Paste your key';$('backup').value='';$('setmsg').textContent=''}
 
@@ -670,11 +680,15 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.game){t.checked?S.sel.add(t.dataset.game):S.sel.delete(t.dataset.game);const a=$('all');if(a)a.textContent=S.sel.size===S.games.filter(g=>onDay(g.ev.commence_time,S.day)).length?'Clear':'Select all';drawRun()}
   else if(t.id==='cut'){S.cut=+t.value;saveUi()}
+  else if(t.id==='stake'){const v=parseFloat(t.value.replace('$',''));if(v>0&&v<=1000){S.stk=v;saveUi();
+    // applies to multis whose games haven't started; once one has, its stake is fixed
+    for(const m of S.multis){const open=m.legs.every(i=>S.picks[i]&&Date.parse(S.picks[i].start)>Date.now());m.stake=open?v:stakeOf(m)}save('multis',S.multis)}drawRecord()}
   else if(t.id==='minp'){S.minp=+t.value;saveUi();drawLegs()}
   else if(t.id==='saver'){S.saver=t.checked;saveUi();drawRun()}
   else if(t.id==='au'){S.au=t.checked;saveUi();drawRun()}
   else if(t.id==='demo'){demo=t.checked;store.set('demo',demo);readState();seed();credits();go('scan');listGames()}});
-document.addEventListener('input',e=>{if(e.target.id==='sgm'){S.total=e.target.value;save('total',S.total);drawVerdicts();return}
+document.addEventListener('input',e=>{if(e.target.id==='stake')return;
+  if(e.target.id==='sgm'){S.total=e.target.value;save('total',S.total);drawVerdicts();return}
   const id=e.target.dataset.odds;if(id){S.odds[id]=e.target.value;S.book='';save('book','');save('odds',S.odds);drawVerdicts()}});
 
 // ---- sample mode: every team, player and price here is invented
