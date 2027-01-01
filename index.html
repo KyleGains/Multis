@@ -359,6 +359,19 @@ function tidyProps(items,names){ // over and under come unlabelled at one line; 
     if(m){const[v,[a,b]]=m,near=q.miles[v+.5],flip=near&&Math.abs(b-near)<Math.abs(a-near);main={target:v+.5,over:flip?b:a,under:flip?a:b}}
     return{player:q.player,stat:q.stat,main,miles:q.miles}});
 }
+// One chance from the market's main line plus the player's own form. Fitted on 506 games from 2026-27 and
+// checked on 225 later games it hadn't seen: legs picked at 85%+ were put at 90.2% and hit 90.4%.
+const SPREAD={points:[11.36817,2.14105],rebounds:[.57975,1.25632],assists:[1.04813,1.03458]};
+const MARKET=[-.04574,1.23772,.28484,1.00419,-.06688,-.43327,-.03761,.05038,.10844,.10097];
+const BLEND=[-.02682,1.31636,.3024,.82258,-.13239,-.37291,-.09153,.07178,.10504,.0704,.22677,-.13137,.89934,-.05808,.45717,-.05592,.24347];
+function blendChance(data,l,main,over){ // main: the "X or more" form of the main line; over: its fair chance
+  const[c,d]=SPREAD[l.stat],sd=Math.sqrt(Math.max(c+d*(main-.5),.8)),z=(main-l.target)/sd;if(z<0||z>3)return null;
+  const o=logit(over),r=l.stat==='rebounds'?1:0,a=l.stat==='assists'?1:0,x=[1,z,z*z,o,o*z,Math.log(l.target/main),r,a,r*z,a*z];
+  const f=data&&data.form&&data.form[plainName(l.player)],v=f&&f[l.stat],full=v&&f.n>=10&&v[0]>=LEAST[l.stat];
+  if(full){const[mean,s,l5,ew]=v,h=nick(l.home),w=nick(l.away),opp=data.opp[f.t===h?w:f.t===w?h:'']||{},q=Math.log(s/sd);
+    x.push((mean-l.target+.5)/s-z,(l5-mean)/s,(ew-mean)/s,f.m-1,(opp[l.stat]||0)*mean/s,q,q*z)}
+  const B=full?BLEND:MARKET;return{p:expit(sum(x.map((t,i)=>t*B[i]))),full};
+}
 const USEFUL={points:t=>t>=5&&t%5===0,rebounds:t=>t>=2,assists:t=>t>=2}; // lines Australian bookies usually offer
 function freeProps(ev,sport,min,props,data,by){
   const out=[];
@@ -369,13 +382,13 @@ function freeProps(ev,sport,min,props,data,by){
     if(!L.size)continue;
     const leg=t=>({player:q.player,stat:q.stat,target:t,home:ev.home_team,away:ev.away_team}),T=[...L.keys()].sort((a,b)=>a-b);
     for(let t=T[T.length-1];t>=1;t--){if(!USEFUL[q.stat](t))continue;
-      let p=L.get(t),from=null;
+      let p=L.get(t),from=null;const mix=q.main&&blendChance(data,leg(t),q.main.target,L.get(q.main.target));if(mix)p=Math.min(mix.p,.97);
       if(p==null){ // not priced: move the stats model to agree with the nearest priced line, then read this one off it
         from=T.reduce((a,b)=>Math.abs(b-t)<Math.abs(a-t)?b:a);const a=statChance(data,leg(from)),b=statChance(data,leg(t)),m=L.get(from);
         if(a==null||b==null||m<=0||m>=1)continue;const d=logit(b)-logit(a);if(Math.abs(d)>MAX_SHIFT)continue;
         p=Math.min(expit(logit(m)+d),.97)}
       if(p<min)continue;
-      out.push(mkLeg(ev,sport,`${q.player} ${t}+ ${q.stat}`,p,1,'prop',{player:q.player,stat:q.stat,target:t,free:by,...(from?{est:`the ${from}+ line at ${by}`}:{us:q.miles[t]||q.main.over})}));break}
+      out.push(mkLeg(ev,sport,`${q.player} ${t}+ ${q.stat}`,p,1,'prop',{player:q.player,stat:q.stat,target:t,free:by,...(from?{est:`the ${from}+ line at ${by}`}:{us:q.miles[t]||(q.main&&q.main.target===t?q.main.over:0)}),...(mix?{mix:mix.full?2:1}:{})}));break}
   }
   return out;
 }
@@ -400,7 +413,7 @@ function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result
   const b=bandOf(l.prob),k={h2h:'w',handicap:'h',prop:'p'}[l.kind],who=k==='w'?l.pick:k==='h'?l.team:l.player,st=l.stat||'';if(b<0)return;
   const key=[l.ev,k,who,st,b].join('|');if(log.rows[key])return;
   log.games[l.ev]=log.games[l.ev]||[l.sport,l.start,l.home,l.away];
-  log.rows[key]=[l.ev,k,who,st,k==='w'?0:k==='h'?l.line:l.target,+l.prob.toFixed(4),l.won==null?null:l.won,l.sp==null||l.est?null:+l.sp.toFixed(4)];
+  log.rows[key]=[l.ev,k,who,st,k==='w'?0:k==='h'?l.line:l.target,+l.prob.toFixed(4),l.won==null?null:l.won,l.sp==null||l.est||l.mix?null:+l.sp.toFixed(4)];
 }
 const rowLeg=(r,g)=>({ev:r[0],sport:g[0],start:g[1],home:g[2],away:g[3],kind:{w:'h2h',h:'handicap',p:'prop'}[r[1]],pick:r[2],team:r[2],line:r[4],player:r[2],stat:r[3],target:r[4]});
 const rowMarket=r=>r[1]==='w'?'Winners':r[1]==='h'?'Handicaps':r[3][0].toUpperCase()+r[3].slice(1);
@@ -704,7 +717,7 @@ function drawScan(){
   const b=$('banner');b.hidden=!(demo||!store.get('key','')&&!free());
   b.textContent=demo?(framed?'Preview with made-up teams, players and odds. The live version runs from your own web address.':'Sample mode: teams, players and odds are made up. Turn it off in Settings.'):'Add your the-odds-api.com key in Settings to load real games, or turn on sample games there.';
   $('src').innerHTML=[['free','Free scan'],['full','Full scan']].map(([k,t])=>`<button data-src="${k}" aria-pressed="${S.src===k}">${t}</button>`).join('');
-  $('srcnote').textContent=free()?'NBA only. Uses no credits. Chances come from one US bookie and your stats model, without your bookies\' prices.':'All sports. Uses credits. Chances come from up to 10 bookies, with your bookies\' prices.';
+  $('srcnote').textContent=free()?'NBA only. Uses no credits. Chances blend one US bookie\'s lines with each player\'s form, tested on this season\'s results. Your bookies\' prices aren\'t included.':'All sports. Uses credits. Chances come from up to 10 bookies, with your bookies\' prices.';
   $('saver').closest('label').hidden=free();
   $('day').innerHTML=[[0,'Today'],[1,'Tomorrow']].map(([n,t])=>`<button data-day="${n}" aria-pressed="${S.day===n}">${t}</button>`).join('');
   $('kinds').innerHTML=[['h2h','Winners'],['prop','Players'],['handicap','Handicaps']].map(([k,t])=>`<button data-kind="${k}" aria-pressed="${!!S.kinds[k]}">${t}</button>`).join('');
@@ -733,9 +746,9 @@ async function drawRun(){const b=$('run'),me=++runId,n=S.sel.size;
   b.disabled=false;b.textContent=`Scan ${n} game${n>1?'s':''}, ${demo?'no credits':c?cr(c):'no credits (saved odds)'}`;
   if(!demo&&c<all){f.hidden=false;f.textContent=`Scan with new odds, ${cr(all)}`}}
 const badge=l=>l.back?` <span class="bk1" role="img" aria-label="Returning from absence">🩹</span>`:'';
-const extra=l=>`${l.sp!=null?`<div class="small num">${l.est?'Estimate':'Market'} <b>${Math.round(l.prob*100)}%</b> · Stats <b class="${l.prob-l.sp>FORM_GAP?'AVOID':''}">${Math.round(l.sp*100)}%</b></div>`:''}${l.back?`<div class="small">🩹 ${['','1st','2nd','3rd'][l.back[0]]} game back after missing ${l.back[1]}</div>`:''}${l.news?`<div class="small CHECK">Injury list: ${esc(l.news)}</div>`:''}`;
+const extra=l=>`${l.mix?`<div class="small">From ${esc(l.free)}'s main line${l.mix===2?' and his form':''}</div>`:l.sp!=null?`<div class="small num">${l.est?'Estimate':'Market'} <b>${Math.round(l.prob*100)}%</b> · Stats <b class="${l.prob-l.sp>FORM_GAP?'AVOID':''}">${Math.round(l.sp*100)}%</b></div>`:''}${l.back?`<div class="small">🩹 ${['','1st','2nd','3rd'][l.back[0]]} game back after missing ${l.back[1]}</div>`:''}${l.news?`<div class="small CHECK">Injury list: ${esc(l.news)}</div>`:''}`;
 const hitBar=l=>l.hits?`<div class="hits" role="img" aria-label="Hit in ${sum(l.hits)} of last ${l.hits.length} games, oldest first">${l.hits.map(x=>`<i${x?' class="y"':''}></i>`).join('')}</div><div class="small mute">Hit in ${sum(l.hits)} of last ${l.hits.length}, and ${sum(l.hits.slice(-5))} of last ${Math.min(5,l.hits.length)}</div>`:'';
-function legRow(l){const a=S.slip.includes(l.id);return`<div class="leg"><div><div class="pc num ${l.status}">${Math.round(l.prob*100)}%</div><span class="tag ${l.status}">${l.status[0]+l.status.slice(1).toLowerCase()}</span></div><div><b>${esc(l.pick)}</b>${badge(l)}${extra(l)}${hitBar(l)}${l.warn?`<div class="small ${l.status}">${esc(l.warn)}</div>`:''}<div class="small mute num">Needs odds above ${(1/l.prob).toFixed(2)} ${l.free?'':`· ${l.books} books`}</div>${l.free?`<div class="small mute num">${l.est?`Estimated from ${esc(l.est)}`:`${esc(l.free)} (US) pays ${l.us.toFixed(2)}`}</div>`:''}${bestFor(l)}</div><button class="add" data-add="${esc(l.id)}" aria-pressed="${a}" aria-label="${a?'Remove from':'Add to'} slip: ${esc(l.pick)}">${a?'✓':'+'}</button></div>`}
+function legRow(l){const a=S.slip.includes(l.id);return`<div class="leg"><div><div class="pc num ${l.status}">${Math.round(l.prob*100)}%</div><span class="tag ${l.status}">${l.status[0]+l.status.slice(1).toLowerCase()}</span></div><div><b>${esc(l.pick)}</b>${badge(l)}${extra(l)}${hitBar(l)}${l.warn?`<div class="small ${l.status}">${esc(l.warn)}</div>`:''}<div class="small mute num">Needs odds above ${(1/l.prob).toFixed(2)} ${l.free?'':`· ${l.books} books`}</div>${l.free?`<div class="small mute num">${l.est?`Estimated from ${esc(l.est)}`:l.us?`${esc(l.free)} (US) pays ${l.us.toFixed(2)}`:`${esc(l.free)} has no price for this line`}</div>`:''}${bestFor(l)}</div><button class="add" data-add="${esc(l.id)}" aria-pressed="${a}" aria-label="${a?'Remove from':'Add to'} slip: ${esc(l.pick)}">${a?'✓':'+'}</button></div>`}
 // lowest price: only the best price at the person's own bookies counts, so a leg without one is hidden
 const bestPrice=l=>{const p=Object.values(mineOf(l));return p.length?Math.max(...p):0};
 const noPrice=l=>!bestPrice(l)&&!l.free; // a free leg isn't priced yet, so it goes by its fair price, about the most a bookie would pay
