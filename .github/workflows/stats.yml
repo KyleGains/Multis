@@ -1,0 +1,30 @@
+name: Publish app and stats
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 8,11,17 * * *"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          mkdir -p site/stats
+          cp index.html icon.png site/
+          python3 build_stats.py site/stats
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
