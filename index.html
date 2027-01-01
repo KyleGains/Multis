@@ -416,11 +416,20 @@ function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result
   log.rows[key]=[l.ev,k,who,st,k==='w'?0:k==='h'?l.line:l.target,+l.prob.toFixed(4),l.won==null?null:l.won,l.sp==null||l.est||l.mix?null:+l.sp.toFixed(4)];
 }
 const rowLeg=(r,g)=>({ev:r[0],sport:g[0],start:g[1],home:g[2],away:g[3],kind:{w:'h2h',h:'handicap',p:'prop'}[r[1]],pick:r[2],team:r[2],line:r[4],player:r[2],stat:r[3],target:r[4]});
+// Handicaps count once per game: the likeliest one, or every one tied with it at the percentage shown.
+function lesserHandicaps(H){ // H: [key, sport, start, home, away, chance] for each handicap; returns the keys to leave out
+  const game=h=>[h[1],etDate(h[2]),h[3],h[4]].join('|'),shown=h=>Math.round(h[5]*100),top={};
+  for(const h of H)top[game(h)]=Math.max(top[game(h)]||0,shown(h));
+  return new Set(H.filter(h=>shown(h)<top[game(h)]).map(h=>h[0]));
+}
+const lesserRows=log=>lesserHandicaps(Object.entries(log.rows).filter(([,r])=>r[1]==='h'&&log.games[r[0]]).map(([k,r])=>[k,...log.games[r[0]],r[5]]));
+const lesserPicks=P=>lesserHandicaps(Object.values(P).filter(l=>l.kind==='handicap'&&!l.val).map(l=>[l.id,l.sport,l.start,l.home,l.away,l.prob]));
 const rowMarket=r=>r[1]==='w'?'Winners':r[1]==='h'?'Handicaps':r[3][0].toUpperCase()+r[3].slice(1);
 function tidyLog(log,now){ // fold old results into totals, drop what can't be settled
+  const less=lesserRows(log);
   for(const[k,r]of Object.entries(log.rows)){const g=log.games[r[0]],age=g?now-Date.parse(g[1]):1e15;
     if(r[6]==='void'||r[6]==null&&age>8*DAY){delete log.rows[k];continue}
-    if(r[6]!=null&&age>14*DAY){const t=[g[0],rowMarket(r),bandOf(r[5])].join('|'),x=log.tot[t]||(log.tot[t]=[0,0,0,0]);x[0]++;x[1]+=r[6];x[2]+=r[5];x[3]+=r[5]*(1-r[5]);if(r[7]!=null){const c=log.duel||(log.duel=[0,0,0]);c[0]++;c[1]+=(r[5]-r[6])**2;c[2]+=(r[7]-r[6])**2}delete log.rows[k]}}
+    if(r[6]!=null&&age>14*DAY){if(less.has(k)){delete log.rows[k];continue}const t=[g[0],rowMarket(r),bandOf(r[5])].join('|'),x=log.tot[t]||(log.tot[t]=[0,0,0,0]);x[0]++;x[1]+=r[6];x[2]+=r[5];x[3]+=r[5]*(1-r[5]);if(r[7]!=null){const c=log.duel||(log.duel=[0,0,0]);c[0]++;c[1]+=(r[5]-r[6])**2;c[2]+=(r[7]-r[6])**2}delete log.rows[k]}}
   const live=new Set(Object.values(log.rows).map(r=>r[0]));for(const e of Object.keys(log.games))if(!live.has(e))delete log.games[e];
   return log;
 }
@@ -428,7 +437,8 @@ function duel(log){const c=[...(log.duel||[0,0,0])];for(const r of Object.values
 function logSummary(log,sport,lo,hi){ // per market: settled, hit, sum of chances, spread, recent rows
   const M={},get=m=>M[m]||(M[m]={n:0,hit:0,p:0,v:0,wait:0,rows:[]});
   for(const[k,x]of Object.entries(log.tot)){const[sp,m,b]=k.split('|');if((sport&&sp!==sport)||BANDS[b]<lo||BANDS[b]>=hi)continue;const t=get(m);t.n+=x[0];t.hit+=x[1];t.p+=x[2];t.v+=x[3]}
-  for(const r of Object.values(log.rows)){const g=log.games[r[0]],b=BANDS[bandOf(r[5])];if(!g||(sport&&g[0]!==sport)||b<lo||b>=hi)continue;const t=get(rowMarket(r));
+  const less=lesserRows(log);
+  for(const[k,r]of Object.entries(log.rows)){const g=log.games[r[0]],b=BANDS[bandOf(r[5])];if(!g||less.has(k)||(sport&&g[0]!==sport)||b<lo||b>=hi)continue;const t=get(rowMarket(r));
     if(r[6]==null)t.wait++;else{t.n++;t.hit+=r[6];t.p+=r[5];t.v+=r[5]*(1-r[5])}t.rows.push(r)}
   return M;
 }
@@ -660,7 +670,7 @@ async function gradeAll(){ // returns what went wrong, if anything
   tidyLog(S.log,now);save('log',S.log);save('picks',S.picks);S.down=down;return{n,down};
 }
 async function checkResults(){
-  const{down}=await gradeAll(),used=new Set(S.multis.flatMap(m=>m.legs)),still=Object.values(S.picks).filter(l=>(l.prob>=REC_MIN||l.val||used.has(l.id))&&l.won==null&&Date.now()-Date.parse(l.start)>3*HOUR).length;
+  const{down}=await gradeAll(),less=lesserPicks(S.picks),used=new Set(S.multis.flatMap(m=>m.legs)),still=Object.values(S.picks).filter(l=>(l.prob>=REC_MIN&&!less.has(l.id)||l.val||used.has(l.id))&&l.won==null&&Date.now()-Date.parse(l.start)>3*HOUR).length;
   drawRecord(down?"Couldn't reach the free scores for every sport. Try again in a few minutes.":still?`Done. ${still} leg${still>1?'s are':' is'} still waiting for a final result.`:'Done. Everything finished has been marked.');
 }
 // only offered if the free scores can't be reached
@@ -804,7 +814,7 @@ function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
   const M=Object.entries(logSummary(S.log,f.s,lo,hi)).sort((a,b)=>b[1].n-a[1].n||b[1].wait-a[1].wait),n=sum(M.map(m=>m[1].n)),hit=sum(M.map(m=>m[1].hit)),pr=sum(M.map(m=>m[1].p)),wait=sum(M.map(m=>m[1].wait));
   const seg=(at,L,cur)=>`<div class="seg" role="group">${L.map(([v,t])=>`<button data-${at}="${v}" aria-pressed="${String(cur)===String(v)}">${t}</button>`).join('')}</div>`;
-  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band.</p></div>`;
+  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band. Handicaps count once per game: the highest percentage, plus any tied with it.</p></div>`;
   if(sp.length>1)h+=seg('ms',[['','All'],...sp.map(s=>[s,SPORTS[s]])],f.s);
   h+=seg('mr',RANGES.map((x,i)=>[i,x[0]]),f.r);
   h+=`<div class="tiles"><div><b class="num GOOD">${hit}</b><span class="small mute">hit</span></div><div><b class="num AVOID">${n-hit}</b><span class="small mute">missed</span></div><div><b class="num">${n?Math.round(hit/n*100)+'%':'–'}</b><span class="small mute">${n?`expected ${Math.round(pr/n*100)}%`:'hit rate'}</span></div></div>`;
@@ -821,10 +831,10 @@ function drawRecord(note){
     for(const d of document.querySelectorAll('.mk'))if(open.has(d.querySelector('b.grow').textContent))d.open=true;
     autoGrade();return}
   autoGrade();
-  const fin=Object.values(S.picks).filter(l=>l.won===0||l.won===1),done=fin.filter(l=>!l.val&&l.prob>=REC_MIN),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
+  const less=lesserPicks(S.picks),fin=Object.values(S.picks).filter(l=>l.won===0||l.won===1),done=fin.filter(l=>!l.val&&l.prob>=REC_MIN&&!less.has(l.id)),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
   const R=S.multis.map(m=>({m,...multiResult(m,S.picks)})),RD=R.filter(r=>r.won===0||r.won===1),ret=avg(RD,r=>r.won*r.odds-1),pay=S.down&&!demo?2*paidSports().length:0;
   let h=recTabs()+`<h2>Do the chances hold up?</h2>${note?`<p class="msg" role="status">${esc(note)}</p>`:''}<div class="tiles"><div><b class="num">${n}</b><span class="small mute">legs settled</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.prob)*100)+'%':'–'}</b><span class="small mute">predicted</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.won)*100)+'%':'–'}</b><span class="small mute">actually won</span></div></div>`;
-  h+=`<button class="go" id="check">Check results, free</button>${pay?`<button id="paid" style="width:100%">Use the odds feed instead, ${pay} credits</button>`:''}<p class="small mute">Counts legs at 80% or better. Results also update by themselves when you open this page.</p>`;
+  h+=`<button class="go" id="check">Check results, free</button>${pay?`<button id="paid" style="width:100%">Use the odds feed instead, ${pay} credits</button>`:''}<p class="small mute">Counts legs at 80% or better, and only the highest handicap in each game. Results also update by themselves when you open this page.</p>`;
   const bars=(T,rows)=>rows.some(r=>r[1].length)?`<div><h3>${T}</h3><p class="small mute">Bar: won. Black or white line: predicted.</p>${rows.filter(r=>r[1].length).map(([t,a])=>`<div class="bar"><span class="num small">${t}</span><div role="img" aria-label="${t}: won ${pct(avg(a,l=>l.won))}, predicted ${pct(avg(a,l=>l.prob))}"><i style="width:${avg(a,l=>l.won)*100}%"></i><u style="left:calc(${avg(a,l=>l.prob)*100}% - 1px)"></u></div><span></span><span class="small mute num">${pct(avg(a,l=>l.won))} won, ${pct(avg(a,l=>l.prob))} predicted, ${a.length} leg${a.length>1?'s':''}</span></div>`).join('')}</div>`:'';
   h+=bars('By chance',[[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
   h+=bars('Player legs by mark',['GOOD','CHECK','AVOID'].map(k=>[k[0]+k.slice(1).toLowerCase(),done.filter(l=>l.kind==='prop'&&l.status===k)]));
