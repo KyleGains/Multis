@@ -392,8 +392,10 @@ function freeHandicaps(ev,sport,min,F,by){ // only the main line is priced, so o
 }
 // Hit rate record: every leg a scan finds at the chosen cutoff, with one line per player and stat in
 // each chance band, because lines for one player rise and fall together.
+const REC_MIN=.8; // the record only saves and counts legs at or above this
 const BANDS=[.5,.6,.7,.8,.85,.9,.95,1.0001],bandOf=p=>BANDS.findIndex((b,i)=>p>=b&&p<BANDS[i+1]);
 function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result
+  if(l.prob<REC_MIN)return;
   if(l.kind==='prop'&&!STATS[l.sport])return; // no free results to check these against
   const b=bandOf(l.prob),k={h2h:'w',handicap:'h',prop:'p'}[l.kind],who=k==='w'?l.pick:k==='h'?l.team:l.player,st=l.stat||'';if(b<0)return;
   const key=[l.ev,k,who,st,b].join('|');if(log.rows[key])return;
@@ -409,7 +411,7 @@ function tidyLog(log,now){ // fold old results into totals, drop what can't be s
   const live=new Set(Object.values(log.rows).map(r=>r[0]));for(const e of Object.keys(log.games))if(!live.has(e))delete log.games[e];
   return log;
 }
-function duel(log){const c=[...(log.duel||[0,0,0])];for(const r of Object.values(log.rows))if(r[7]!=null&&(r[6]===0||r[6]===1)){c[0]++;c[1]+=(r[5]-r[6])**2;c[2]+=(r[7]-r[6])**2}return c}
+function duel(log){const c=[...(log.duel||[0,0,0])];for(const r of Object.values(log.rows))if(r[5]>=REC_MIN&&r[7]!=null&&(r[6]===0||r[6]===1)){c[0]++;c[1]+=(r[5]-r[6])**2;c[2]+=(r[7]-r[6])**2}return c}
 function logSummary(log,sport,lo,hi){ // per market: settled, hit, sum of chances, spread, recent rows
   const M={},get=m=>M[m]||(M[m]={n:0,hit:0,p:0,v:0,wait:0,rows:[]});
   for(const[k,x]of Object.entries(log.tot)){const[sp,m,b]=k.split('|');if((sport&&sp!==sport)||BANDS[b]<lo||BANDS[b]>=hi)continue;const t=get(m);t.n+=x[0];t.hit+=x[1];t.p+=x[2];t.v+=x[3]}
@@ -553,10 +555,11 @@ async function finish(C,legs,notes,got,by){
     for(const s of Object.keys(STATS)){const P=legs.filter(l=>l.sport===s&&l.kind==='prop');if(!P.length)continue;say('Comparing with recent games…');
       const d=await stats(s);addForm(P,d,s);notes.push(d&&d.latest?`${SPORTS[s]} stats go up to ${s==='basketball_nba'?d.latest:'week '+ +d.latest}.`:`${SPORTS[s]} player stats couldn't be loaded, so those legs are marked check.`)}
     say('Checking injury news…');await applyNews(legs,true);if(!S.news.time&&legs.some(l=>STATS[l.sport]))notes.push("Injury news couldn't be loaded, so check it yourself.");
+    for(const l of slipLegs())if(!S.picks[l.id]){const{hits,s0,w0,...k}=l;S.picks[l.id]={...k,won:null}} // legs on the slip outlast the scan they came from
     S.scan={time:new Date().toISOString(),cut:S.cut,free:free()&&by||'',games:C.length,legs,notes};save('scan',S.scan);
     for(const l of legs)logLeg(S.log,l);save('log',S.log);
     keepPrices(got);if(!S.slip.length){S.odds={};S.book='';save('odds',{});save('book','')}
-    for(const l of legs)if(!S.picks[l.id]&&(l.kind!=='prop'||STATS[l.sport])){const{hits,s0,w0,...k}=l;S.picks[l.id]={...k,won:null}}
+    for(const l of legs)if(l.prob>=REC_MIN&&!S.picks[l.id]&&(l.kind!=='prop'||STATS[l.sport])){const{hits,s0,w0,...k}=l;S.picks[l.id]={...k,won:null}}
     save('picks',S.picks);S.filter='ALL';say('');S.busy=false;go('legs');
 }
 const CORE='https://sports.core.api.espn.com/v2/sports/';
@@ -644,7 +647,7 @@ async function gradeAll(){ // returns what went wrong, if anything
   tidyLog(S.log,now);save('log',S.log);save('picks',S.picks);S.down=down;return{n,down};
 }
 async function checkResults(){
-  const{down}=await gradeAll(),still=Object.values(S.picks).filter(l=>l.won==null&&Date.now()-Date.parse(l.start)>3*HOUR).length;
+  const{down}=await gradeAll(),used=new Set(S.multis.flatMap(m=>m.legs)),still=Object.values(S.picks).filter(l=>(l.prob>=REC_MIN||l.val||used.has(l.id))&&l.won==null&&Date.now()-Date.parse(l.start)>3*HOUR).length;
   drawRecord(down?"Couldn't reach the free scores for every sport. Try again in a few minutes.":still?`Done. ${still} leg${still>1?'s are':' is'} still waiting for a final result.`:'Done. Everything finished has been marked.');
 }
 // only offered if the free scores can't be reached
@@ -783,18 +786,18 @@ function track(){
   if(!S.multis.some(m=>m.id===id))S.multis.unshift({id,created:new Date().toISOString(),book:S.book?bookName(S.book):'',stake:S.stk,...(total?{total}:{}),legs:L.map(l=>l.id),odds:Object.fromEntries(L.map(l=>[l.id,priceOf(l.id)]))});
   save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};S.book='';clearTotal();save('book','');save('slip',S.slip);save('odds',S.odds);go('record');
 }
-const RANGES=[['All',.5,1],['<80%',.5,.8],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
+const RANGES=[['All',REC_MIN,1],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
 function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
   const M=Object.entries(logSummary(S.log,f.s,lo,hi)).sort((a,b)=>b[1].n-a[1].n||b[1].wait-a[1].wait),n=sum(M.map(m=>m[1].n)),hit=sum(M.map(m=>m[1].hit)),pr=sum(M.map(m=>m[1].p)),wait=sum(M.map(m=>m[1].wait));
   const seg=(at,L,cur)=>`<div class="seg" role="group">${L.map(([v,t])=>`<button data-${at}="${v}" aria-pressed="${String(cur)===String(v)}">${t}</button>`).join('')}</div>`;
-  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg your scans find is recorded here by itself, with one line per player in each chance band.</p></div>`;
+  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band.</p></div>`;
   if(sp.length>1)h+=seg('ms',[['','All'],...sp.map(s=>[s,SPORTS[s]])],f.s);
   h+=seg('mr',RANGES.map((x,i)=>[i,x[0]]),f.r);
   h+=`<div class="tiles"><div><b class="num GOOD">${hit}</b><span class="small mute">hit</span></div><div><b class="num AVOID">${n-hit}</b><span class="small mute">missed</span></div><div><b class="num">${n?Math.round(hit/n*100)+'%':'–'}</b><span class="small mute">${n?`expected ${Math.round(pr/n*100)}%`:'hit rate'}</span></div></div>`;
   h+=`<p class="small mute">${wait?`${wait} leg${wait>1?'s':''} waiting for results. `:''}Results are checked free when you open this page, usually soon after each game ends. Black or white mark on each bar: expected.</p>`;
   {const[n,a,b]=duel(S.log);if(n)h+=`<p class="msg"><b>Market or stats?</b> ${n<200?`${n} of 200 NBA player legs settled. After that, this shows which percentage has been closer.`:Math.abs(a-b)/n<.002?`Too close to call after ${n} legs.`:`${a<b?'The market':'The stats'} percentage has been closer over ${n} legs.`}</p>`}
-  if(!M.length)h+='<p class="msg">Nothing recorded in this range yet. Run a scan and it fills in by itself.</p>';
+  if(!M.length)h+='<p class="msg">Nothing recorded in this range yet. Run a scan and legs at 80% or better fill in by themselves.</p>';
   h+=M.map(([m,t])=>{const T=trend(t),q=t.rows.sort((a,b)=>S.log.games[b[0]][1]<S.log.games[a[0]][1]?-1:S.log.games[b[0]][1]>S.log.games[a[0]][1]?1:b[5]-a[5]).slice(0,60);
     return`<details class="mk"><summary><div class="row"><b class="grow">${esc(m)}</b><span class="tag ${T[0]}">${t.n?T[1]:'Waiting'}</span></div>${t.n?`<div class="hb" role="img" aria-label="${pct(t.hit/t.n)} hit, ${pct(t.p/t.n)} expected"><i style="width:${t.hit/t.n*100}%"></i><u style="left:calc(${t.p/t.n*100}% - 1px)"></u></div><div class="small num"><b>${Math.round(t.hit/t.n*100)}%</b> hit, ${Math.round(t.p/t.n*100)}% expected <span class="mute">· ${t.hit} hit, ${t.n-t.hit} missed</span></div>`:`<div class="small mute">${t.wait} leg${t.wait>1?'s':''} waiting</div>`}</summary><ul>${q.map(r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];return`<li><span class="grow">${esc(nm)}<br><span class="small mute">${esc(g[2])} v ${esc(g[3])}</span></span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`}).join('')}</ul>${t.rows.length>60?`<p class="small mute">Showing the latest 60 of ${t.rows.length}.</p>`:''}</details>`}).join('');
   return h;
@@ -805,12 +808,12 @@ function drawRecord(note){
     for(const d of document.querySelectorAll('.mk'))if(open.has(d.querySelector('b.grow').textContent))d.open=true;
     autoGrade();return}
   autoGrade();
-  const fin=Object.values(S.picks).filter(l=>l.won===0||l.won===1),done=fin.filter(l=>!l.val),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
+  const fin=Object.values(S.picks).filter(l=>l.won===0||l.won===1),done=fin.filter(l=>!l.val&&l.prob>=REC_MIN),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
   const R=S.multis.map(m=>({m,...multiResult(m,S.picks)})),RD=R.filter(r=>r.won===0||r.won===1),ret=avg(RD,r=>r.won*r.odds-1),pay=S.down&&!demo?2*paidSports().length:0;
   let h=recTabs()+`<h2>Do the chances hold up?</h2>${note?`<p class="msg" role="status">${esc(note)}</p>`:''}<div class="tiles"><div><b class="num">${n}</b><span class="small mute">legs settled</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.prob)*100)+'%':'–'}</b><span class="small mute">predicted</span></div><div><b class="num">${n?Math.round(avg(done,l=>l.won)*100)+'%':'–'}</b><span class="small mute">actually won</span></div></div>`;
-  h+=`<button class="go" id="check">Check results, free</button>${pay?`<button id="paid" style="width:100%">Use the odds feed instead, ${pay} credits</button>`:''}<p class="small mute">Results also update by themselves when you open this page.</p>`;
+  h+=`<button class="go" id="check">Check results, free</button>${pay?`<button id="paid" style="width:100%">Use the odds feed instead, ${pay} credits</button>`:''}<p class="small mute">Counts legs at 80% or better. Results also update by themselves when you open this page.</p>`;
   const bars=(T,rows)=>rows.some(r=>r[1].length)?`<div><h3>${T}</h3><p class="small mute">Bar: won. Black or white line: predicted.</p>${rows.filter(r=>r[1].length).map(([t,a])=>`<div class="bar"><span class="num small">${t}</span><div role="img" aria-label="${t}: won ${pct(avg(a,l=>l.won))}, predicted ${pct(avg(a,l=>l.prob))}"><i style="width:${avg(a,l=>l.won)*100}%"></i><u style="left:calc(${avg(a,l=>l.prob)*100}% - 1px)"></u></div><span></span><span class="small mute num">${pct(avg(a,l=>l.won))} won, ${pct(avg(a,l=>l.prob))} predicted, ${a.length} leg${a.length>1?'s':''}</span></div>`).join('')}</div>`:'';
-  h+=bars('By chance',[[.65,.8],[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
+  h+=bars('By chance',[[.8,.85],[.85,.9],[.9,.95],[.95,1.01]].map(([a,b])=>[`${Math.round(a*100)}–${Math.min(100,Math.round(b*100))}%`,done.filter(l=>l.prob>=a&&l.prob<b)]));
   h+=bars('Player legs by mark',['GOOD','CHECK','AVOID'].map(k=>[k[0]+k.slice(1).toLowerCase(),done.filter(l=>l.kind==='prop'&&l.status===k)]));
   if(n<200)h+=`<p class="msg">${n?`${n} settled leg${n>1?'s':''} so far. `:''}Wait for about 200 before trusting these numbers.</p>`;
   const W=paperMoney(R);
