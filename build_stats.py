@@ -4,12 +4,16 @@ import csv
 import gzip
 import io
 import json
+import os
 import statistics
 import sys
+import time
 import unicodedata
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "site/stats")
@@ -176,6 +180,160 @@ def injuries():
     return out
 
 
+# ---- NBA price history, used to test and correct the app's percentages
+SCORES = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?limit=100&dates={}"
+ODDS = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/{0}/competitions/{0}/odds"
+MAIN = {"Total Points": "P", "Total Rebounds": "R", "Total Assists": "A"}
+LADDER = {"Points Milestones": "P", "Rebounds Milestones": "R", "Assists Milestones": "A"}
+TIME_LIMIT = 480   # seconds; anything left over is collected on the next run
+
+
+def fetch(url, tries=3):
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(url, timeout=40) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            error = e
+        except OSError as e:
+            error = e
+        time.sleep(2 * (n + 1))
+    raise error
+
+
+def fetch_json(url):
+    raw = fetch(url)
+    return None if raw is None else json.loads(raw)
+
+
+def price(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def game_prices(gid):
+    """Main over/under lines (opening and latest) and every "X or more" price for one game."""
+    main, ladder, page, pages = [], [], 1, 1
+    while page <= min(pages, 8):
+        data = fetch_json(ODDS.format(gid) + f"/100/propBets?limit=1000&page={page}")
+        if data is None:
+            break
+        pages = data.get("pageCount") or 1
+        for x in data.get("items", []):
+            kind, who = (x.get("type") or {}).get("name"), (x.get("athlete") or {}).get("$ref", "")
+            if "/athletes/" not in who or (kind not in MAIN and kind not in LADDER):
+                continue
+            who, odds = who.split("/athletes/")[1].split("?")[0], (x.get("odds") or {}).get("decimal") or {}
+            now = ((x.get("current") or {}).get("target") or {}).get("value")
+            first = ((x.get("open") or {}).get("target") or {}).get("value")
+            if kind in MAIN:   # over and under arrive as a pair with no labels, so their order is kept
+                main.append([who, MAIN[kind], first, price(odds.get("open")), now, price(odds.get("value")),
+                             x.get("lastUpdated", "")])
+            else:
+                ladder.append([who, LADDER[kind], now, price(odds.get("value")), x.get("lastUpdated", "")])
+        page += 1
+    return main, ladder
+
+
+def game_lines(gid):
+    """Winner and handicap prices, opening and latest."""
+    data = fetch_json(ODDS.format(gid))
+    o = next((i for i in (data or {}).get("items", []) if (i.get("provider") or {}).get("id") == "100"), None)
+    if not o:
+        return None
+    out = {}
+    for side in ("home", "away"):
+        t = o.get(side + "TeamOdds") or {}
+        for when in ("open", "close", "current"):
+            w = t.get(when) or {}
+            out[f"{side}_{when}"] = [(w.get("pointSpread") or {}).get("american"), (w.get("spread") or {}).get("decimal"),
+                                     (w.get("moneyLine") or {}).get("decimal")]
+    return out
+
+
+def prices(year):
+    """Adds to the saved history: finished games once, and upcoming games until they start."""
+    began, now = time.time(), datetime.now(timezone.utc)
+    games, done, name = {}, set(), OUT / "prices.zip"
+    owner, _, repo = os.environ.get("GITHUB_REPOSITORY", "").partition("/")
+    site = os.environ.get("PRICES_URL") or (f"https://{owner.lower()}.github.io/{repo}/stats/prices.zip" if repo else "")
+    if site:
+        old = fetch(f"{site}?t={int(began)}")   # a failure here stops the run, so the saved history is never lost
+        if old:
+            with zipfile.ZipFile(io.BytesIO(old)) as z:
+                saved = json.loads(z.read("prices.json"))
+            games, done = saved["games"], set(saved["days"])
+    have = len(games)
+
+    def save():
+        with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("prices.json", json.dumps({"updated": now.isoformat(), "days": sorted(done), "games": games}, separators=(",", ":")))
+
+    save()
+    first = datetime(year - 1, 10, 1, tzinfo=timezone.utc)
+    days = [(now + timedelta(days=1 - i)).strftime("%Y%m%d") for i in range((now - first).days + 2)]
+    days = [d for i, d in enumerate(days) if i < 5 or d not in done]   # newest first
+
+    def listing(day):
+        try:
+            return day, (fetch_json(SCORES.format(day)) or {}).get("events", [])
+        except (OSError, ValueError):
+            return day, None
+
+    todo, listed = {}, {}
+    with ThreadPoolExecutor(5) as pool:
+        for day, events in pool.map(listing, days):
+            if events is None:
+                continue
+            listed[day] = [e["id"] for e in events]
+            for e in events:
+                state = e["competitions"][0]["status"]["type"]
+                start = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+                if e.get("season", {}).get("type") == 1 or games.get(e["id"], {}).get("final"):
+                    continue
+                teams = {c["homeAway"]: c["team"]["displayName"] for c in e["competitions"][0]["competitors"]}
+                if state.get("completed"):
+                    todo[e["id"]] = dict(day=day, start=e["date"], final=True, **teams)
+                elif now < start < now + timedelta(hours=30):
+                    todo[e["id"]] = dict(day=day, start=e["date"], final=False, **teams)
+
+        def one(item):
+            gid, info = item
+            if time.time() - began > TIME_LIMIT:
+                return None
+            try:
+                main, ladder = game_prices(gid)
+                info["lines"] = game_lines(gid)
+            except (OSError, ValueError, AttributeError, TypeError):
+                return None
+            old = games.get(gid, {})
+            info["main"] = main
+            if info["final"]:   # a finished game has lost its ladder, so keep the one saved before it started
+                info["ladder"], info["taken"] = old.get("ladder", []), old.get("taken", "")
+                info["pre"], info["pre_lines"] = old.get("pre", []), old.get("pre_lines")
+            elif datetime.now(timezone.utc) < datetime.fromisoformat(info["start"].replace("Z", "+00:00")):
+                info["ladder"], info["taken"] = ladder, datetime.now(timezone.utc).isoformat()
+                info["pre"], info["pre_lines"] = main, info["lines"]
+            else:
+                return None
+            return gid, info
+
+        for got in pool.map(one, todo.items()):
+            if got:
+                games[got[0]] = got[1]
+    done |= {d for d, ids in listed.items() if d < (now - timedelta(days=3)).strftime("%Y%m%d")
+             and all(games.get(i, {}).get("final") for i in ids)}   # days with nothing left to collect
+    save()
+    final = [g for g in games.values() if g["final"]]
+    print(f"nba prices: {len(games)} games saved ({len(games) - have} new), {len(final)} finished, "
+          f'{sum(1 for g in final if g["main"])} with main lines, {sum(1 for g in games.values() if g["ladder"])} with '
+          f"ladders, {name.stat().st_size // 1024} KB, {len(todo)} checked in {time.time() - began:.0f}s")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
@@ -190,6 +348,12 @@ def main():
         (OUT / f"{sport}.json").write_text(json.dumps(data, separators=(",", ":")))
         print(f'{sport} {year}: {len(data["players"])} players, {len(data["games"])} results, up to {data["latest"]}')
     (OUT / "injuries.json").write_text(json.dumps(injuries(), separators=(",", ":")))
+    try:
+        prices(seasons["nba"])
+    except Exception as e:
+        if not (OUT / "prices.zip").exists():   # publishing now would wipe the saved history
+            sys.exit(f"couldn't read the saved price history ({e!r}), so nothing was published. The next run will retry")
+        print(f"price history not updated this time ({e!r})")
 
 
 if __name__ == "__main__":
