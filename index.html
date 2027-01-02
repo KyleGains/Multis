@@ -52,7 +52,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 .price{display:grid;grid-template-columns:1fr 96px 44px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .price input{text-align:center;font-weight:700}.price .x{padding:0}.price .v{grid-column:1/-1}
 .bk{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.bk button[aria-pressed=true]{background:var(--act);color:var(--acti)}#cmp>*+*{margin-top:12px}#cmpmsg:empty{display:none}
-.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open]>summary b.grow::before{content:'▾ '}.live{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22e06b;box-shadow:0 0 4px 1px #22e06b,0 0 10px 3px #22e06b88;margin:0 5px 0 3px;vertical-align:1px;animation:glow 1.6s ease-in-out infinite}@keyframes glow{50%{box-shadow:0 0 2px 0 #22e06b,0 0 4px 1px #22e06b55;opacity:.65}}.mk li{flex-wrap:wrap}.tk:empty,.sc:empty{display:none}.tk{flex-basis:100%;margin:2px 0 4px}.sc{display:block;font-weight:400;color:var(--mute);margin-top:2px}.tb{height:8px;border-radius:4px;background:var(--panel);overflow:hidden;margin:4px 0}.tb i{display:block;height:100%;border-radius:4px;background:var(--act);transition:width .6s}.tb.yes i{background:#22c063}.vl{list-style:none;margin:6px 0 0;padding:0}.vl li{padding:10px 0;border-top:1px solid var(--line)}.gday{margin:18px 0 2px;font-size:15px}.gm{border-top:1px solid var(--line)}.gm summary{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0}.mk .gm:not([open])>summary b.grow::before{content:'▸ '}.gm[open]>summary b.grow::before{content:'▾ '}.gm ul{margin:0 0 10px;padding-left:16px}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
+.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open]>summary b.grow::before{content:'▾ '}.live{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22e06b;box-shadow:0 0 4px 1px #22e06b,0 0 10px 3px #22e06b88;margin:0 5px 0 3px;vertical-align:1px;animation:glow 1.6s ease-in-out infinite}@keyframes glow{50%{box-shadow:0 0 2px 0 #22e06b,0 0 4px 1px #22e06b55;opacity:.65}}.mk li{flex-wrap:wrap}.tk:empty,.sc:empty{display:none}.tk{flex-basis:100%;margin:2px 0 4px}.sc{display:block;font-weight:400;color:var(--mute);margin-top:2px}.tb{height:8px;border-radius:4px;background:var(--panel);overflow:hidden;margin:4px 0}.tb i{display:block;height:100%;border-radius:4px;background:var(--act);transition:width .6s}.tb.yes i{background:#22c063}.vl{list-style:none;margin:6px 0 0;padding:0}.vl li{padding:10px 0;border-top:1px solid var(--line)}#livebar{margin-bottom:14px}#upd{margin-bottom:14px}.gday{margin:18px 0 2px;font-size:15px}.gm{border-top:1px solid var(--line)}.gm summary{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0}.mk .gm:not([open])>summary b.grow::before{content:'▸ '}.gm[open]>summary b.grow::before{content:'▾ '}.gm ul{margin:0 0 10px;padding-left:16px}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
 #record .seg button{font-size:14px;padding:0 2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font-size:15px;padding:0 14px}.chips button[aria-pressed=true]{background:var(--act);color:var(--acti)}#mybk summary::-webkit-details-marker{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tiles div{background:var(--panel);border-radius:12px;padding:12px}.tiles b{display:block;font-size:25px;line-height:1.1;letter-spacing:-.02em}
@@ -66,6 +66,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 <header><div class="row"><h1 class="grow">Multi builder</h1><span id="credits" class="small num"></span><button id="gear" aria-label="Settings">Settings</button></div></header>
 <main>
 <div id="upd" class="msg" hidden><div class="row"><span class="grow">A new version is ready.</span><button id="update">Update now</button></div></div>
+<div id="livebar" class="row" hidden><span id="livetext" class="grow small" role="status"></span><button id="liverefresh">Refresh</button></div>
 <section id="scan">
   <div id="banner" class="msg" hidden></div>
   <div><div class="seg" id="src" role="group" aria-label="Type of scan"></div><p class="small mute" id="srcnote" style="margin-top:8px"></p></div>
@@ -96,7 +97,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
     <div class="row" style="margin-top:10px"><button id="copyb" class="grow">Copy backup</button><button id="restore" class="grow">Restore</button></div></div>
   <div><button id="wipe" style="width:100%">Clear all saved picks</button></div>
   <p class="small mute" id="setmsg" role="status"></p>
-  <p class="small mute">App version: <span id="ver">2 January 2027, 3:15pm</span></p>
+  <p class="small mute">App version: <span id="ver">2 January 2027, 3:30pm</span></p>
   <p class="small mute">Chances are estimated from bookmakers' odds with their margin removed. Good means likely, not certain: about 1 in 7 legs at 85% lose. This app never places bets. If gambling stops being fun, Gambling Help Online is free, 24 hours a day, on <a href="tel:1800858858" style="color:inherit">1800 858 858</a> (Australia).</p>
 </section>
 </main>
@@ -787,8 +788,10 @@ function keepPrices(got){ // remember each leg's prices with the time they were 
   S.cmp=c;S.seen=Object.fromEntries(Object.entries(S.seen).slice(-300));save('cmp',c);save('seen',S.seen);
 }
 const espnMem=new Map();
-async function espnGet(url){const r=await fetch(INJ+url,{signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!r.ok)throw Error('free scores');return r.json()}
-async function espnDay(sport,day){const k=sport+day,m=espnMem.get(k);if(m&&(m.all||Date.now()-m.t<4.5e4))return m.g;
+// a request cut off by the phone going to sleep may never finish, so give up on it ourselves
+const within=(p,ms)=>{let t;return Promise.race([p,new Promise((_,no)=>{t=setTimeout(()=>no(Error('too slow')),ms)})]).finally(()=>clearTimeout(t))};
+const espnGet=url=>within((async()=>{const r=await fetch(INJ+url,{cache:'no-store',signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!r.ok)throw Error('free scores');return r.json()})(),16000);
+async function espnDay(sport,day){const k=sport+day,m=espnMem.get(k);if(m&&(m.all||Date.now()-m.t<3.5e4))return m.g;
   const g=tidyScores(await espnGet(`${ESPN[sport]}/scoreboard?dates=${day.replace(/-/g,'')}&limit=300`));espnMem.set(k,{t:Date.now(),g,all:g.length>0&&g.every(x=>x.done)});return g}
 async function espnBox(sport,id){const k='box'+id;if(!espnMem.has(k))espnMem.set(k,tidyBox(await espnGet(`${ESPN[sport]}/summary?event=${id}`)));return espnMem.get(k)}
 // Everything still waiting for a result: saved picks and the hit rate record, as {l, set}
@@ -907,7 +910,8 @@ const lava=l=>l.blow?` <span role="img" aria-label="Possible blowout">🌋</span
 const gameKey=l=>[l.home,l.away,etDate(l.start)].join('|'),live=new Set();
 const light=l=>l.home&&l.start?`<i class="live" role="img" aria-label="In play now" data-live="${esc(gameKey(l))}"${live.has(gameKey(l))?'':' hidden'}></i> `:'';
 const liveNow=new Map(); // game key: {g: score and clock, box: player stats}
-function progress(l){const x=live.has(gameKey(l))&&liveNow.get(gameKey(l)),v=x&&legLive(l,x.g,x.box);if(!v)return'';
+const progress=l=>{try{return progressOf(l)}catch{return''}}; // one odd leg mustn't stop the rest
+function progressOf(l){const x=live.has(gameKey(l))&&liveNow.get(gameKey(l)),v=x&&legLive(l,x.g,x.box);if(x&&!v&&l.kind==='prop'&&BOXKEY[l.stat])return`<span class="small mute">${x.miss?'Player numbers unavailable, trying again':'Loading player numbers…'}</span>`;if(!v)return'';
   if(v.idle)return'<span class="small mute">Not on the court yet</span>';
   if(v.need){const n=Math.min(1,v.now/v.need);return`<div class="tb${v.hit?' yes':''}" role="img" aria-label="${v.now} of ${v.need} ${esc(l.stat)}"><i style="width:${n*100}%"></i></div><span class="small num">${v.hit?`<b class="GOOD">✓ ${v.now} ${esc(l.stat)}</b> <span class="mute">needed ${v.need}</span>`:`<b>${v.now}</b> of ${v.need} ${esc(l.stat)}, ${v.need-v.now} to go`}</span>`}
   return`<span class="small ${v.ok?'GOOD':'CHECK'}">${esc(v.text)}</span>`}
@@ -920,23 +924,36 @@ function paintLive(){
   for(const x of document.querySelectorAll('[data-tk]')){const h=progress(JSON.parse(x.dataset.tk));if(x.innerHTML!==h)x.innerHTML=h}
   for(const x of document.querySelectorAll('[data-sc]')){const h=score(JSON.parse(x.dataset.sc));if(x.innerHTML!==h)x.innerHTML=h}
 }
-let liveBusy=false,liveAgain=false;
-async function checkLive(){
-  if(liveBusy){liveAgain=true;return}
-  if(demo||document.hidden||!['legs','slip','record'].includes(S.tab))return;liveBusy=true;
-  const now=Date.now(),G=new Map(),add=l=>{const a=now-Date.parse(l.start);if(l.home&&ESPN[l.sport]&&a>-9e5&&a<6*HOUR)G.set(gameKey(l),l)};
-  for(const g of Object.values(S.log.games))add({sport:g[0],start:g[1],home:g[2],away:g[3]});
-  for(const l of[...S.multis.flatMap(m=>m.legs.map(i=>S.picks[i])).filter(Boolean),...(S.scan?S.scan.legs:[]),...slipLegs()])add(l);
-  let over=false;const was=new Set(live);
-  for(const[k,l]of G)try{let e=null;for(const d of new Set([etDate(l.start),l.start.slice(0,10)]))if(!e)e=findGame(await espnDay(l.sport,d),l);
-    if(e&&e.live){live.add(k);liveNow.set(k,{g:e,box:(liveNow.get(k)||{}).box})}else if(e){live.delete(k);if(was.has(k)&&e.done)over=true}}catch{}
-  for(const k of[...live])if(!G.has(k))live.delete(k);
-  paintLive();
-  // player numbers, only for live games with a player leg on screen
-  const need=new Map();for(const x of document.querySelectorAll('[data-tk]')){const l=JSON.parse(x.dataset.tk);if(l.kind==='prop'&&BOXKEY[l.stat]&&live.has(gameKey(l)))need.set(gameKey(l),l)}
-  await Promise.all([...need].map(async([k,l])=>{const x=liveNow.get(k);try{x.box=tidyBox(await espnGet(`${ESPN[l.sport]}/summary?event=${x.g.id}`))}catch{}}));
-  if(need.size)paintLive();
-  liveBusy=false;if(liveAgain){liveAgain=false;setTimeout(checkLive,50)}if(over&&S.tab==='record'){autoAt=0;autoGrade()}
+let liveAt=0,liveRun=0,liveAgain=false,liveOk=0,liveBad=false;
+function liveStatus(){ // shown while a game is on, so a stalled tracker is never a mystery
+  const on=live.size>0&&['legs','slip','record'].includes(S.tab);$('livebar').hidden=!on&&!liveBad;if(!on&&!liveBad)return;
+  const t=liveOk?new Date(liveOk).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'}):'';
+  $('livetext').innerHTML=liveBad?`<span class="CHECK">Can't reach live scores, trying again.${t?` Last update ${t}.`:''}</span>`:`<i class="live"></i> Live, updated ${t}`;
+}
+async function checkLive(force){
+  const now=Date.now();if(demo||document.hidden||!['legs','slip','record'].includes(S.tab)){if(demo||!document.hidden)liveStatus();return}
+  if(liveAt&&now-liveAt<4e4&&force!==true){liveAgain=true;return} // a check older than that has died, so start again
+  const me=++liveRun;liveAt=now;let over=false,bad=false;
+  if(force===true){$('liverefresh').disabled=true;for(const[k,m]of espnMem)if(!k.startsWith('box')&&!m.all)m.t=0}
+  try{
+    const G=new Map(),add=l=>{const a=now-Date.parse(l.start);if(l.home&&ESPN[l.sport]&&a>-9e5&&a<6*HOUR)G.set(gameKey(l),l)};
+    for(const g of Object.values(S.log.games))add({sport:g[0],start:g[1],home:g[2],away:g[3]});
+    for(const l of[...S.multis.flatMap(m=>m.legs.map(i=>S.picks[i])).filter(Boolean),...(S.scan?S.scan.legs:[]),...slipLegs()])add(l);
+    const was=new Set(live),D=new Map(); // each sport and day is fetched once, all at the same time
+    for(const l of G.values())for(const d of[etDate(l.start),l.start.slice(0,10)])D.set(l.sport+d,[l.sport,d]);
+    const got=new Map(await Promise.all([...D].map(async([k,[s,d]])=>{try{return[k,await espnDay(s,d)]}catch{return[k,null]}})));if(me!==liveRun)return;
+    for(const[k,l]of G){const A=[got.get(l.sport+etDate(l.start)),got.get(l.sport+l.start.slice(0,10))],e=A.map(g=>g&&findGame(g,l)).find(Boolean);
+      if(!e){if(A.includes(null))bad=true;continue}
+      if(e.live){live.add(k);const o=liveNow.get(k)||{};liveNow.set(k,{g:e,box:o.box,miss:o.miss})}else{live.delete(k);if(was.has(k)&&e.done)over=true}}
+    for(const k of[...live])if(!G.has(k))live.delete(k);
+    paintLive();
+    // player numbers, only for live games with a player leg on screen
+    const need=new Map();for(const x of document.querySelectorAll('[data-tk]')){const l=JSON.parse(x.dataset.tk);if(l.kind==='prop'&&BOXKEY[l.stat]&&live.has(gameKey(l)))need.set(gameKey(l),l)}
+    await Promise.all([...need].map(async([k,l])=>{const x=liveNow.get(k);if(!x)return;try{x.box=tidyBox(await espnGet(`${ESPN[l.sport]}/summary?event=${x.g.id}`));x.miss=false}catch{x.miss=true;bad=true}}));
+    if(me!==liveRun)return;if(need.size)paintLive();
+  }catch{bad=true}
+  finally{if(me===liveRun){liveAt=0;liveBad=bad;if(!bad)liveOk=Date.now();$('liverefresh').disabled=false;liveStatus();if(liveAgain||bad)setTimeout(checkLive,bad?15000:50);liveAgain=false}}
+  if(over&&S.tab==='record'){autoAt=0;autoGrade()}
 }
 let verAt=0;
 async function checkVersion(){ // the phone keeps the old page for a while, so look past its saved copy
@@ -945,7 +962,7 @@ async function checkVersion(){ // the phone keeps the old page for a while, so l
 }
 async function updateNow(){$('update').disabled=true;$('update').textContent='Updating…';try{await fetch(location.pathname,{cache:'reload'})}catch{}location.reload()}
 setInterval(checkVersion,3e5);setTimeout(checkVersion,1500);document.addEventListener('visibilitychange',checkVersion);
-setInterval(checkLive,6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkLive()});
+setInterval(checkLive,45e3);for(const e of['visibilitychange','pageshow','focus','online'])(e==='visibilitychange'?document:window).addEventListener(e,()=>{if(!document.hidden)checkLive()}); // phones don't always send the same one on waking
 const badge=l=>(l.back?` <span class="bk1" role="img" aria-label="Returning from absence">🩹</span>`:'')+lava(l);
 const extra=l=>`${l.mix?`<div class="small">From the main line${l.main?` of ${l.main}`:''} at ${esc(l.free)}${l.mix===2?', and his form':''}</div>`:l.sp!=null?`<div class="small num">${l.est?'Estimate':'Market'} <b>${Math.round(l.prob*100)}%</b> · Stats <b class="${l.prob-l.sp>FORM_GAP?'AVOID':''}">${Math.round(l.sp*100)}%</b></div>`:''}${l.back?`<div class="small">🩹 ${['','1st','2nd','3rd'][l.back[0]]} game back after missing ${l.back[1]}</div>`:''}${l.blow?`<div class="small">🌋 Possible blowout: ${esc(l.blow.t)} favoured by ${l.blow.by}</div>`:''}${l.news?`<div class="small CHECK">Injury list: ${esc(l.news)}</div>`:''}`;
 const hitBar=l=>l.hits?`<div class="hits" role="img" aria-label="Hit in ${sum(l.hits)} of last ${l.hits.length} games, oldest first">${l.hits.map(x=>`<i${x?' class="y"':''}></i>`).join('')}</div><div class="small mute">Hit in ${sum(l.hits)} of last ${l.hits.length}, and ${sum(l.hits.slice(-5))} of last ${Math.min(5,l.hits.length)}</div>`:'';
@@ -1131,7 +1148,7 @@ document.addEventListener('click',async e=>{
   else if(d.untrack){S.multis=S.multis.filter(m=>m.id!==d.untrack);save('multis',S.multis);drawRecord()}
   else if(d.mark){S.picks[d.mark].won=d.w==='void'?'void':+d.w;save('picks',S.picks);drawRecord()}
   else switch(b.id){
-    case'gear':go('settings');break;case'update':updateNow();break;case'run':runScan();break;case'fresh':runScan(true);break;case'vwin':case'vprop':b.disabled=true;b.textContent='Checking prices…';await findValue(b.id==='vwin'?'h2h':'prop');break;case'again':listGames();break;case'track':track();break;case'news':b.disabled=true;b.textContent='Checking…';await refreshNews(true);if(S.tab==='legs')drawLegs();break;case'compare':b.disabled=true;b.textContent='Getting prices…';await compare();break;
+    case'gear':go('settings');break;case'update':updateNow();break;case'liverefresh':checkLive(true);break;case'run':runScan();break;case'fresh':runScan(true);break;case'vwin':case'vprop':b.disabled=true;b.textContent='Checking prices…';await findValue(b.id==='vwin'?'h2h':'prop');break;case'again':listGames();break;case'track':track();break;case'news':b.disabled=true;b.textContent='Checking…';await refreshNews(true);if(S.tab==='legs')drawLegs();break;case'compare':b.disabled=true;b.textContent='Getting prices…';await compare();break;
     case'all':{const G=listed();S.sel=new Set(S.sel.size===G.length?[]:G.map(g=>g.ev.id));drawScan();break}
     case'paid':b.disabled=true;b.textContent='Checking…';await paidCheck();break;
     case'check':b.disabled=true;b.textContent='Checking…';await checkResults();break;
