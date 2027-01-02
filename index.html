@@ -52,7 +52,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 .price{display:grid;grid-template-columns:1fr 96px 44px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .price input{text-align:center;font-weight:700}.price .x{padding:0}.price .v{grid-column:1/-1}
 .bk{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.bk button[aria-pressed=true]{background:var(--act);color:var(--acti)}#cmp>*+*{margin-top:12px}#cmpmsg:empty{display:none}
-.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open]>summary b.grow::before{content:'▾ '}.gday{margin:18px 0 2px;font-size:15px}.gm{border-top:1px solid var(--line)}.gm summary{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0}.mk .gm:not([open])>summary b.grow::before{content:'▸ '}.gm[open]>summary b.grow::before{content:'▾ '}.gm ul{margin:0 0 10px;padding-left:16px}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
+.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open]>summary b.grow::before{content:'▾ '}.live{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22e06b;box-shadow:0 0 4px 1px #22e06b,0 0 10px 3px #22e06b88;margin:0 4px;vertical-align:1px;animation:glow 1.6s ease-in-out infinite}@keyframes glow{50%{box-shadow:0 0 2px 0 #22e06b,0 0 4px 1px #22e06b55;opacity:.65}}.gday{margin:18px 0 2px;font-size:15px}.gm{border-top:1px solid var(--line)}.gm summary{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0}.mk .gm:not([open])>summary b.grow::before{content:'▸ '}.gm[open]>summary b.grow::before{content:'▾ '}.gm ul{margin:0 0 10px;padding-left:16px}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
 #record .seg button{font-size:14px;padding:0 2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font-size:15px;padding:0 14px}.chips button[aria-pressed=true]{background:var(--act);color:var(--acti)}#mybk summary::-webkit-details-marker{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tiles div{background:var(--panel);border-radius:12px;padding:12px}.tiles b{display:block;font-size:25px;line-height:1.1;letter-spacing:-.02em}
@@ -95,7 +95,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
     <div class="row" style="margin-top:10px"><button id="copyb" class="grow">Copy backup</button><button id="restore" class="grow">Restore</button></div></div>
   <div><button id="wipe" style="width:100%">Clear all saved picks</button></div>
   <p class="small mute" id="setmsg" role="status"></p>
-  <p class="small mute">App version: 2 January 2027, 11:30am</p>
+  <p class="small mute">App version: 2 January 2027, 11:55am</p>
   <p class="small mute">Chances are estimated from bookmakers' odds with their margin removed. Good means likely, not certain: about 1 in 7 legs at 85% lose. This app never places bets. If gambling stops being fun, Gambling Help Online is free, 24 hours a day, on <a href="tel:1800858858" style="color:inherit">1800 858 858</a> (Australia).</p>
 </section>
 </main>
@@ -284,7 +284,7 @@ function freeTeamResult(data,l){ // NBA and NFL scores from the free stats, or n
 const ESPN={basketball_nba:'basketball/nba',americanfootball_nfl:'football/nfl',baseball_mlb:'baseball/mlb',aussierules_afl:'australian-football/afl',soccer_epl:'soccer/eng.1',soccer_australia_aleague:'soccer/aus.1'};
 const BOXKEY={points:'points',rebounds:'rebounds',assists:'assists','receiving yards':'receivingYards','rushing yards':'rushingYards','passing yards':'passingYards'};
 const tidyScores=d=>(d.events||[]).map(e=>{const c=e.competitions[0],t=x=>c.competitors.find(q=>q.homeAway===x),h=t('home'),a=t('away');
-  return{id:e.id,at:Date.parse(e.date),done:!!c.status.type.completed&&!/postpon|cancel|abandon/i.test(c.status.type.name||''),home:h.team.displayName,away:a.team.displayName,ids:[h.team.id,a.team.id],hs:+h.score,as:+a.score}});
+  return{id:e.id,at:Date.parse(e.date),live:c.status.type.state==='in',done:!!c.status.type.completed&&!/postpon|cancel|abandon/i.test(c.status.type.name||''),home:h.team.displayName,away:a.team.displayName,ids:[h.team.id,a.team.id],hs:+h.score,as:+a.score}});
 const PLAIN=new Set('fc afc sc cf and the'.split(' ')),COMMON=new Set('united city town athletic rovers wanderers los angeles new york la'.split(' '));
 function sameTeam(x,y){ // 0 if different, otherwise how much of the names match
   const w=t=>plainName(t).split(' ').filter(q=>!PLAIN.has(q)),A=w(x),B=w(y),both=A.filter(q=>B.includes(q));
@@ -735,7 +735,7 @@ function keepPrices(got){ // remember each leg's prices with the time they were 
 }
 const espnMem=new Map();
 async function espnGet(url){const r=await fetch(INJ+url,{signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!r.ok)throw Error('free scores');return r.json()}
-async function espnDay(sport,day){const k=sport+day,m=espnMem.get(k);if(m&&(m.all||Date.now()-m.t<6e4))return m.g;
+async function espnDay(sport,day){const k=sport+day,m=espnMem.get(k);if(m&&(m.all||Date.now()-m.t<4.5e4))return m.g;
   const g=tidyScores(await espnGet(`${ESPN[sport]}/scoreboard?dates=${day.replace(/-/g,'')}&limit=300`));espnMem.set(k,{t:Date.now(),g,all:g.length>0&&g.every(x=>x.done)});return g}
 async function espnBox(sport,id){const k='box'+id;if(!espnMem.has(k))espnMem.set(k,tidyBox(await espnGet(`${ESPN[sport]}/summary?event=${id}`)));return espnMem.get(k)}
 // Everything still waiting for a result: saved picks and the hit rate record, as {l, set}
@@ -815,7 +815,7 @@ const bestFor=l=>{const e=Object.entries(mineOf(l)).sort((a,b)=>b[1]-a[1])[0],al
 // ---- screens
 const credits=()=>{$('credits').textContent=demo?'Sample data':S.left!=null?`${S.left} credits left`:''};
 function go(t){S.tab=t;for(const s of['scan','legs','value','slip','record','settings'])$(s).hidden=s!==t;drawTabs();
-  ({scan:drawScan,legs:drawLegs,value:()=>drawValue(),slip:drawSlip,record:()=>{drawRecord();recordNews()},settings:drawSettings})[t]();scrollTo(0,0)}
+  ({scan:drawScan,legs:drawLegs,value:()=>drawValue(),slip:drawSlip,record:()=>{drawRecord();recordNews()},settings:drawSettings})[t]();scrollTo(0,0);checkLive()}
 function drawTabs(){$('tabs').innerHTML=[['scan','Scan'],['legs','Legs'],['value','Value'],['slip','Slip'+(S.slip.length?` (${S.slip.length})`:'')],['record','Record']].map(([k,n])=>`<button data-tab="${k}"${S.tab===k?' aria-current="page"':''}>${n}</button>`).join('')}
 function drawScan(){
   const b=$('banner');b.hidden=!(demo||!store.get('key','')&&!free());
@@ -850,7 +850,24 @@ async function drawRun(){const b=$('run'),me=++runId,n=S.sel.size;
   b.disabled=false;b.textContent=`Scan ${n} game${n>1?'s':''}, ${demo?'no credits':c?cr(c):'no credits (saved odds)'}`;
   if(!demo&&c<all){f.hidden=false;f.textContent=`Scan with new odds, ${cr(all)}`}}
 const lava=l=>l.blow?` <span role="img" aria-label="Possible blowout">🌋</span>`:'';
-const badge=l=>(l.back?` <span class="bk1" role="img" aria-label="Returning from absence">🩹</span>`:'')+lava(l);
+// a green light beside legs whose game is being played, kept up to date while the app is open
+const gameKey=l=>[l.home,l.away,etDate(l.start)].join('|'),live=new Set();
+const light=l=>l.home&&l.start?` <i class="live" role="img" aria-label="In play now" data-live="${esc(gameKey(l))}"${live.has(gameKey(l))?'':' hidden'}></i>`:'';
+let liveBusy=false;
+async function checkLive(){
+  if(demo||liveBusy||document.hidden||!['legs','slip','record'].includes(S.tab))return;liveBusy=true;
+  const now=Date.now(),G=new Map(),add=l=>{const a=now-Date.parse(l.start);if(l.home&&ESPN[l.sport]&&a>-9e5&&a<6*HOUR)G.set(gameKey(l),l)};
+  for(const g of Object.values(S.log.games))add({sport:g[0],start:g[1],home:g[2],away:g[3]});
+  for(const l of[...S.multis.flatMap(m=>m.legs.map(i=>S.picks[i])).filter(Boolean),...(S.scan?S.scan.legs:[]),...slipLegs()])add(l);
+  let over=false;const was=new Set(live);
+  for(const[k,l]of G)try{let e=null;for(const d of new Set([etDate(l.start),l.start.slice(0,10)]))if(!e)e=findGame(await espnDay(l.sport,d),l);
+    if(e&&e.live)live.add(k);else if(e){live.delete(k);if(was.has(k)&&e.done)over=true}}catch{}
+  for(const k of[...live])if(!G.has(k))live.delete(k);
+  for(const x of document.querySelectorAll('[data-live]'))x.hidden=!live.has(x.dataset.live);
+  liveBusy=false;if(over&&S.tab==='record'){autoAt=0;autoGrade()}
+}
+setInterval(checkLive,6e4);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkLive()});
+const badge=l=>light(l)+(l.back?` <span class="bk1" role="img" aria-label="Returning from absence">🩹</span>`:'')+lava(l);
 const extra=l=>`${l.mix?`<div class="small">From ${esc(l.free)}'s main line${l.mix===2?' and his form':''}</div>`:l.sp!=null?`<div class="small num">${l.est?'Estimate':'Market'} <b>${Math.round(l.prob*100)}%</b> · Stats <b class="${l.prob-l.sp>FORM_GAP?'AVOID':''}">${Math.round(l.sp*100)}%</b></div>`:''}${l.back?`<div class="small">🩹 ${['','1st','2nd','3rd'][l.back[0]]} game back after missing ${l.back[1]}</div>`:''}${l.blow?`<div class="small">🌋 Possible blowout: ${esc(l.blow.t)} favoured by ${l.blow.by}</div>`:''}${l.news?`<div class="small CHECK">Injury list: ${esc(l.news)}</div>`:''}`;
 const hitBar=l=>l.hits?`<div class="hits" role="img" aria-label="Hit in ${sum(l.hits)} of last ${l.hits.length} games, oldest first">${l.hits.map(x=>`<i${x?' class="y"':''}></i>`).join('')}</div><div class="small mute">Hit in ${sum(l.hits)} of last ${l.hits.length}, and ${sum(l.hits.slice(-5))} of last ${Math.min(5,l.hits.length)}</div>`:'';
 function legRow(l){const a=S.slip.includes(l.id);return`<div class="leg"><div><div class="pc num ${l.status}">${Math.round(l.prob*100)}%</div><span class="tag ${l.status}">${l.status[0]+l.status.slice(1).toLowerCase()}</span></div><div><b>${esc(l.pick)}</b>${badge(l)}${extra(l)}${hitBar(l)}${l.warn?`<div class="small ${l.status}">${esc(l.warn)}</div>`:''}<div class="small mute num">Needs odds above ${(1/l.prob).toFixed(2)} ${l.free?'':`· ${l.books} books`}</div>${l.free?`<div class="small mute num">${l.est?`Estimated from ${esc(l.est)}`:l.us?`${esc(l.free)} (US) pays ${l.us.toFixed(2)}`:`${esc(l.free)} has no price for this line`}</div>`:''}${bestFor(l)}</div><button class="add" data-add="${esc(l.id)}" aria-pressed="${a}" aria-label="${a?'Remove from':'Add to'} slip: ${esc(l.pick)}">${a?'✓':'+'}</button></div>`}
@@ -910,16 +927,16 @@ function byGame(m,rows){
   const D=new Map();for(const r of rows){const g=S.log.games[r[0]],day=new Date(g[1]);day.setHours(0,0,0,0);const d=+day,k=[g[2],g[3]].join('|');
     if(!D.has(d))D.set(d,new Map());const G=D.get(d);if(!G.has(k))G.set(k,{g,L:[]});G.get(k).L.push(r)}
   const leg=r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];
-    return`<li><span class="grow">${esc(nm)}${badge({back:r[8],blow:g[4]})}</span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`};
+    return`<li><span class="grow">${esc(nm)}${badge({back:r[8],blow:g[4],home:g[2],away:g[3],start:g[1]})}</span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`};
   return[...D].sort((a,b)=>b[0]-a[0]).map(([d,G])=>`<h4 class="gday">${new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</h4>`+[...G].sort((a,b)=>Date.parse(a[1].g[1])-Date.parse(b[1].g[1])).map(([k,{g,L}])=>{
     const hit=L.filter(r=>r[6]===1).length,miss=L.filter(r=>r[6]===0).length,wait=L.length-hit-miss;
-    return`<details class="gm" data-k="${esc([m,d,k].join('|'))}"><summary><b class="grow">${esc(g[2])} vs ${esc(g[3])}${lava({blow:g[4]})}</b><span class="small num">${[hit?`<span class="GOOD">${hit} hit</span>`:'',miss?`<span class="AVOID">${miss} missed</span>`:'',wait?`<span class="mute">${wait} waiting</span>`:''].filter(Boolean).join(', ')}</span></summary><ul>${L.sort((a,b)=>b[5]-a[5]).map(leg).join('')}</ul></details>`}).join('')).join('');
+    return`<details class="gm" data-k="${esc([m,d,k].join('|'))}"><summary><b class="grow">${esc(g[2])} vs ${esc(g[3])}${light({home:g[2],away:g[3],start:g[1]})}${lava({blow:g[4]})}</b><span class="small num">${[hit?`<span class="GOOD">${hit} hit</span>`:'',miss?`<span class="AVOID">${miss} missed</span>`:'',wait?`<span class="mute">${wait} waiting</span>`:''].filter(Boolean).join(', ')}</span></summary><ul>${L.sort((a,b)=>b[5]-a[5]).map(leg).join('')}</ul></details>`}).join('')).join('');
 }
 function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
   const M=Object.entries(logSummary(S.log,f.s,lo,hi)).sort((a,b)=>b[1].n-a[1].n||b[1].wait-a[1].wait),n=sum(M.map(m=>m[1].n)),hit=sum(M.map(m=>m[1].hit)),pr=sum(M.map(m=>m[1].p)),wait=sum(M.map(m=>m[1].wait));
   const seg=(at,L,cur)=>`<div class="seg" role="group">${L.map(([v,t])=>`<button data-${at}="${v}" aria-pressed="${String(cur)===String(v)}">${t}</button>`).join('')}</div>`;
-  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band. Handicaps count once per game: the highest percentage, plus any tied with it. NBA bench players and anyone ruled out aren't shown.</p><p class="small mute">🩹 one of his first 3 games back from injury. 🌋 possible blowout.</p></div>`;
+  let h=`<div><h2>Hit rate by market</h2><p class="small mute">Every leg at 80% or better that your scans find is recorded here by itself, with one line per player in each chance band. Handicaps count once per game: the highest percentage, plus any tied with it. NBA bench players and anyone ruled out aren't shown.</p><p class="small mute">🩹 one of his first 3 games back from injury. 🌋 possible blowout. <i class="live"></i> in play now.</p></div>`;
   if(sp.length>1)h+=seg('ms',[['','All'],...sp.map(s=>[s,SPORTS[s]])],f.s);
   h+=seg('mr',RANGES.map((x,i)=>[i,x[0]]),f.r);
   h+=`<div class="tiles"><div><b class="num GOOD">${hit}</b><span class="small mute">hit</span></div><div><b class="num AVOID">${n-hit}</b><span class="small mute">missed</span></div><div><b class="num">${n?Math.round(hit/n*100)+'%':'–'}</b><span class="small mute">${n?`expected ${Math.round(pr/n*100)}%`:'hit rate'}</span></div></div>`;
