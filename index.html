@@ -52,7 +52,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
 .price{display:grid;grid-template-columns:1fr 96px 44px;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .price input{text-align:center;font-weight:700}.price .x{padding:0}.price .v{grid-column:1/-1}
 .bk{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.bk button[aria-pressed=true]{background:var(--act);color:var(--acti)}#cmp>*+*{margin-top:12px}#cmpmsg:empty{display:none}
-.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open] summary b.grow::before{content:'▾ '}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
+.mk{border-bottom:1px solid var(--line);padding:14px 0}.mk summary{cursor:pointer;list-style:none}.mk summary::-webkit-details-marker{display:none}.mk summary b.grow::before{content:'▸ ';color:var(--mute)}.mk[open]>summary b.grow::before{content:'▾ '}.gday{margin:18px 0 2px;font-size:15px}.gm{border-top:1px solid var(--line)}.gm summary{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0}.mk .gm:not([open])>summary b.grow::before{content:'▸ '}.gm[open]>summary b.grow::before{content:'▾ '}.gm ul{margin:0 0 10px;padding-left:16px}.mk ul{margin:8px 0 0;padding:0;list-style:none}.mk li{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.hb{background:var(--panel);border-radius:5px;height:18px;position:relative;margin:8px 0 6px}.hb i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--act)}.hb u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink)}
 #record .seg button{font-size:14px;padding:0 2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{font-size:15px;padding:0 14px}.chips button[aria-pressed=true]{background:var(--act);color:var(--acti)}#mybk summary::-webkit-details-marker{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.tiles div{background:var(--panel);border-radius:12px;padding:12px}.tiles b{display:block;font-size:25px;line-height:1.1;letter-spacing:-.02em}
@@ -904,6 +904,16 @@ function track(){
   save('picks',S.picks);save('multis',S.multis);S.slip=[];S.odds={};S.book='';clearTotal();save('book','');save('slip',S.slip);save('odds',S.odds);go('record');
 }
 const RANGES=[['All',REC_MIN,1],['80–85%',.8,.85],['85–90%',.85,.9],['90%+',.9,1]];
+// a market's legs under each date, newest first, then under each game in the order they start
+function byGame(m,rows){
+  const D=new Map();for(const r of rows){const g=S.log.games[r[0]],day=new Date(g[1]);day.setHours(0,0,0,0);const d=+day,k=[g[2],g[3]].join('|');
+    if(!D.has(d))D.set(d,new Map());const G=D.get(d);if(!G.has(k))G.set(k,{g,L:[]});G.get(k).L.push(r)}
+  const leg=r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];
+    return`<li><span class="grow">${esc(nm)}${badge({back:r[8],blow:g[4]})}</span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`};
+  return[...D].sort((a,b)=>b[0]-a[0]).map(([d,G])=>`<h4 class="gday">${new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</h4>`+[...G].sort((a,b)=>Date.parse(a[1].g[1])-Date.parse(b[1].g[1])).map(([k,{g,L}])=>{
+    const hit=L.filter(r=>r[6]===1).length,miss=L.filter(r=>r[6]===0).length,wait=L.length-hit-miss;
+    return`<details class="gm" data-k="${esc([m,d,k].join('|'))}"><summary><b class="grow">${esc(g[2])} vs ${esc(g[3])}${lava({blow:g[4]})}</b><span class="small num">${[hit?`<span class="GOOD">${hit} hit</span>`:'',miss?`<span class="AVOID">${miss} missed</span>`:'',wait?`<span class="mute">${wait} waiting</span>`:''].filter(Boolean).join(', ')}</span></summary><ul>${L.sort((a,b)=>b[5]-a[5]).map(leg).join('')}</ul></details>`}).join('')).join('');
+}
 function drawMarkets(){
   const f=S.mf||(S.mf={s:'',r:0}),[,lo,hi]=RANGES[f.r],sp=[...new Set([...Object.values(S.log.games).map(g=>g[0]),...Object.keys(S.log.tot).map(k=>k.split('|')[0])])].filter(s=>SPORTS[s]);
   const M=Object.entries(logSummary(S.log,f.s,lo,hi)).sort((a,b)=>b[1].n-a[1].n||b[1].wait-a[1].wait),n=sum(M.map(m=>m[1].n)),hit=sum(M.map(m=>m[1].hit)),pr=sum(M.map(m=>m[1].p)),wait=sum(M.map(m=>m[1].wait));
@@ -915,14 +925,14 @@ function drawMarkets(){
   h+=`<p class="small mute">${wait?`${wait} leg${wait>1?'s':''} waiting for results. `:''}Results are checked free when you open this page, usually soon after each game ends. Black or white mark on each bar: expected.</p>`;
   {const[n,a,b]=duel(S.log);if(n)h+=`<p class="msg"><b>Market or stats?</b> ${n<200?`${n} of 200 NBA player legs settled. After that, this shows which percentage has been closer.`:Math.abs(a-b)/n<.002?`Too close to call after ${n} legs.`:`${a<b?'The market':'The stats'} percentage has been closer over ${n} legs.`}</p>`}
   if(!M.length)h+='<p class="msg">Nothing recorded in this range yet. Run a scan and legs at 80% or better fill in by themselves.</p>';
-  h+=M.map(([m,t])=>{const T=trend(t),q=t.rows.sort((a,b)=>S.log.games[b[0]][1]<S.log.games[a[0]][1]?-1:S.log.games[b[0]][1]>S.log.games[a[0]][1]?1:b[5]-a[5]);
-    return`<details class="mk"><summary><div class="row"><b class="grow">${esc(m)}</b><span class="tag ${T[0]}">${t.n?T[1]:'Waiting'}</span></div>${t.n?`<div class="hb" role="img" aria-label="${pct(t.hit/t.n)} hit, ${pct(t.p/t.n)} expected"><i style="width:${t.hit/t.n*100}%"></i><u style="left:calc(${t.p/t.n*100}% - 1px)"></u></div><div class="small num"><b>${Math.round(t.hit/t.n*100)}%</b> hit, ${Math.round(t.p/t.n*100)}% expected <span class="mute">· ${t.hit} hit, ${t.n-t.hit} missed</span></div>`:`<div class="small mute">${t.wait} leg${t.wait>1?'s':''} waiting</div>`}</summary><ul>${q.map(r=>{const g=S.log.games[r[0]],nm=r[1]==='p'?`${r[2]} ${r[4]}+ ${r[3]}`:r[1]==='h'?`${r[2]} ${r[4]>0?'+':''}${r[4].toFixed(1)}`:r[2];return`<li><span class="grow">${esc(nm)}${badge({back:r[8],blow:g[4]})}<br><span class="small mute">${esc(g[2])} v ${esc(g[3])}</span></span><span class="num small mute">${Math.round(r[5]*100)}%</span><b class="small ${r[6]===1?'GOOD':r[6]===0?'AVOID':'mute'}">${r[6]===1?'Hit':r[6]===0?'Missed':'Waiting'}</b></li>`}).join('')}</ul></details>`}).join('');
+  h+=M.map(([m,t])=>{const T=trend(t);
+    return`<details class="mk" data-k="${esc(m)}"><summary><div class="row"><b class="grow">${esc(m)}</b><span class="tag ${T[0]}">${t.n?T[1]:'Waiting'}</span></div>${t.n?`<div class="hb" role="img" aria-label="${pct(t.hit/t.n)} hit, ${pct(t.p/t.n)} expected"><i style="width:${t.hit/t.n*100}%"></i><u style="left:calc(${t.p/t.n*100}% - 1px)"></u></div><div class="small num"><b>${Math.round(t.hit/t.n*100)}%</b> hit, ${Math.round(t.p/t.n*100)}% expected <span class="mute">· ${t.hit} hit, ${t.n-t.hit} missed</span></div>`:`<div class="small mute">${t.wait} leg${t.wait>1?'s':''} waiting</div>`}</summary>${byGame(m,t.rows)}</details>`}).join('');
   return h;
 }
 const recTabs=()=>`<div class="seg" role="group" aria-label="Record">${[['mine','My picks'],['all','All markets']].map(([k,t])=>`<button data-rec="${k}" aria-pressed="${(S.rec||'mine')===k}">${t}</button>`).join('')}</div>`;
 function drawRecord(note){
-  if(S.rec==='all'){const open=new Set([...document.querySelectorAll('.mk[open] summary b.grow')].map(b=>b.textContent));$('record').innerHTML=recTabs()+drawMarkets();
-    for(const d of document.querySelectorAll('.mk'))if(open.has(d.querySelector('b.grow').textContent))d.open=true;
+  if(S.rec==='all'){const open=new Set([...document.querySelectorAll('#record details[open]')].map(x=>x.dataset.k));$('record').innerHTML=recTabs()+drawMarkets();
+    for(const d of document.querySelectorAll('#record details'))if(open.has(d.dataset.k))d.open=true;
     autoGrade();return}
   autoGrade();
   const less=lesserPicks(S.picks),fin=Object.values(S.picks).filter(l=>l.st!==0&&(l.won===0||l.won===1)),done=fin.filter(l=>!l.val&&l.prob>=REC_MIN&&!less.has(l.id)),vd=fin.filter(l=>l.val),n=done.length,avg=(a,f)=>a.length?sum(a.map(f))/a.length:0;
