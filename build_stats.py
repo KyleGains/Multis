@@ -181,9 +181,11 @@ def injuries():
 
 
 # ---- NBA price history, used to test and correct the app's percentages
-SCORES = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?limit=100&dates={}"
-ODDS = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events/{0}/competitions/{0}/odds"
-MAIN = {"Total Points": "P", "Total Rebounds": "R", "Total Assists": "A"}
+SCORES = "https://site.api.espn.com/apis/site/v2/sports/{}/scoreboard?limit=100&dates={}"
+ODDS = "https://sports.core.api.espn.com/v2/sports/{1}/events/{0}/competitions/{0}/odds"
+LEAGUES = {"nba": ("basketball/nba", "basketball/leagues/nba"), "nfl": ("football/nfl", "football/leagues/nfl")}
+MAIN = {"Total Points": "P", "Total Rebounds": "R", "Total Assists": "A", "Total Passing Yards (incl. overtime)": "pass",
+        "Total Rushing Yards (incl. overtime)": "rush", "Total Receiving Yards (incl. overtime)": "rec"}
 LADDER = {"Points Milestones": "P", "Rebounds Milestones": "R", "Assists Milestones": "A"}
 TIME_LIMIT = 480   # seconds; anything left over is collected on the next run
 
@@ -215,11 +217,11 @@ def price(x):
         return None
 
 
-def game_prices(gid):
+def game_prices(gid, path):
     """Main over/under lines (opening and latest) and every "X or more" price for one game."""
     main, ladder, page, pages = [], [], 1, 1
     while page <= min(pages, 8):
-        data = fetch_json(ODDS.format(gid) + f"/100/propBets?limit=1000&page={page}")
+        data = fetch_json(ODDS.format(gid, path) + f"/100/propBets?limit=1000&page={page}")
         if data is None:
             break
         pages = data.get("pageCount") or 1
@@ -239,9 +241,9 @@ def game_prices(gid):
     return main, ladder
 
 
-def game_lines(gid):
+def game_lines(gid, path):
     """Winner and handicap prices, opening and latest."""
-    data = fetch_json(ODDS.format(gid))
+    data = fetch_json(ODDS.format(gid, path))
     o = next((i for i in (data or {}).get("items", []) if (i.get("provider") or {}).get("id") == "100"), None)
     if not o:
         return None
@@ -255,7 +257,7 @@ def game_lines(gid):
     return out
 
 
-def prices(year):
+def prices(seasons):
     """Adds to the saved history: finished games once, and upcoming games until they start."""
     began, now = time.time(), datetime.now(timezone.utc)
     games, done, name = {}, set(), OUT / "prices.zip"
@@ -274,64 +276,65 @@ def prices(year):
             z.writestr("prices.json", json.dumps({"updated": now.isoformat(), "days": sorted(done), "games": games}, separators=(",", ":")))
 
     save()
-    first = datetime(year - 1, 10, 1, tzinfo=timezone.utc)
-    days = [(now + timedelta(days=1 - i)).strftime("%Y%m%d") for i in range((now - first).days + 2)]
-    days = [d for i, d in enumerate(days) if i < 5 or d not in done]   # newest first
+    for sport, (site_path, path) in LEAGUES.items():   # days already finished are remembered, NFL ones with a tag
+        year, tag = seasons[sport], "" if sport == "nba" else sport + ":"
+        first = datetime(year - 1, 10, 1, tzinfo=timezone.utc) if sport == "nba" else datetime(year, 9, 1, tzinfo=timezone.utc)
+        days = [(now + timedelta(days=1 - i)).strftime("%Y%m%d") for i in range((now - first).days + 2)]
+        days = [d for i, d in enumerate(days) if i < 5 or tag + d not in done]   # newest first
 
-    def listing(day):
-        try:
-            return day, (fetch_json(SCORES.format(day)) or {}).get("events", [])
-        except (OSError, ValueError):
-            return day, None
-
-    todo, listed = {}, {}
-    with ThreadPoolExecutor(5) as pool:
-        for day, events in pool.map(listing, days):
-            if events is None:
-                continue
-            listed[day] = [e["id"] for e in events]
-            for e in events:
-                state = e["competitions"][0]["status"]["type"]
-                start = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
-                if e.get("season", {}).get("type") == 1 or games.get(e["id"], {}).get("final"):
-                    continue
-                teams = {c["homeAway"]: c["team"]["displayName"] for c in e["competitions"][0]["competitors"]}
-                if state.get("completed"):
-                    todo[e["id"]] = dict(day=day, start=e["date"], final=True, **teams)
-                elif now < start < now + timedelta(hours=30):
-                    todo[e["id"]] = dict(day=day, start=e["date"], final=False, **teams)
-
-        def one(item):
-            gid, info = item
-            if time.time() - began > TIME_LIMIT:
-                return None
+        def listing(day):
             try:
-                main, ladder = game_prices(gid)
-                info["lines"] = game_lines(gid)
-            except (OSError, ValueError, AttributeError, TypeError):
-                return None
-            old = games.get(gid, {})
-            info["main"] = main
-            if info["final"]:   # a finished game has lost its ladder, so keep the one saved before it started
-                info["ladder"], info["taken"] = old.get("ladder", []), old.get("taken", "")
-                info["pre"], info["pre_lines"] = old.get("pre", []), old.get("pre_lines")
-            elif datetime.now(timezone.utc) < datetime.fromisoformat(info["start"].replace("Z", "+00:00")):
-                info["ladder"], info["taken"] = ladder, datetime.now(timezone.utc).isoformat()
-                info["pre"], info["pre_lines"] = main, info["lines"]
-            else:
-                return None
-            return gid, info
+                return day, (fetch_json(SCORES.format(site_path, day)) or {}).get("events", [])
+            except (OSError, ValueError):
+                return day, None
 
-        for got in pool.map(one, todo.items()):
-            if got:
-                games[got[0]] = got[1]
-    done |= {d for d, ids in listed.items() if d < (now - timedelta(days=3)).strftime("%Y%m%d")
-             and all(games.get(i, {}).get("final") for i in ids)}   # days with nothing left to collect
+        todo, listed = {}, {}
+        with ThreadPoolExecutor(5) as pool:
+            for day, events in pool.map(listing, days):
+                if events is None:
+                    continue
+                listed[day] = [e["id"] for e in events]
+                for e in events:
+                    state = e["competitions"][0]["status"]["type"]
+                    start = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
+                    if e.get("season", {}).get("type") == 1 or games.get(e["id"], {}).get("final"):
+                        continue
+                    teams = {c["homeAway"]: c["team"]["displayName"] for c in e["competitions"][0]["competitors"]}
+                    if state.get("completed"):
+                        todo[e["id"]] = dict(sport=sport, day=day, start=e["date"], final=True, **teams)
+                    elif now < start < now + timedelta(hours=30):
+                        todo[e["id"]] = dict(sport=sport, day=day, start=e["date"], final=False, **teams)
+
+            def one(item):
+                gid, info = item
+                if time.time() - began > TIME_LIMIT:
+                    return None
+                try:
+                    main, ladder = game_prices(gid, path)
+                    info["lines"] = game_lines(gid, path)
+                except (OSError, ValueError, AttributeError, TypeError):
+                    return None
+                old = games.get(gid, {})
+                info["main"] = main
+                if info["final"]:   # a finished game has lost its ladder, so keep the one saved before it started
+                    info["ladder"], info["taken"] = old.get("ladder", []), old.get("taken", "")
+                    info["pre"], info["pre_lines"] = old.get("pre", []), old.get("pre_lines")
+                elif datetime.now(timezone.utc) < datetime.fromisoformat(info["start"].replace("Z", "+00:00")):
+                    info["ladder"], info["taken"] = ladder, datetime.now(timezone.utc).isoformat()
+                    info["pre"], info["pre_lines"] = main, info["lines"]
+                else:
+                    return None
+                return gid, info
+
+            for got in pool.map(one, todo.items()):
+                if got:
+                    games[got[0]] = got[1]
+        done |= {tag + d for d, ids in listed.items() if d < (now - timedelta(days=3)).strftime("%Y%m%d")
+                 and all(games.get(i, {}).get("final") for i in ids)}   # days with nothing left to collect
+        mine = [g for g in games.values() if g.get("sport", "nba") == sport and g["final"]]
+        print(f'{sport} prices: {len(mine)} finished games saved, {sum(1 for g in mine if g["main"])} with player lines, {len(todo)} checked')
     save()
-    final = [g for g in games.values() if g["final"]]
-    print(f"nba prices: {len(games)} games saved ({len(games) - have} new), {len(final)} finished, "
-          f'{sum(1 for g in final if g["main"])} with main lines, {sum(1 for g in games.values() if g["ladder"])} with '
-          f"ladders, {name.stat().st_size // 1024} KB, {len(todo)} checked in {time.time() - began:.0f}s")
+    print(f"price history: {len(games)} games, {len(games) - have} new, {name.stat().st_size // 1024} KB, {time.time() - began:.0f}s")
 
 
 def main():
@@ -349,7 +352,7 @@ def main():
         print(f'{sport} {year}: {len(data["players"])} players, {len(data["games"])} results, up to {data["latest"]}')
     (OUT / "injuries.json").write_text(json.dumps(injuries(), separators=(",", ":")))
     try:
-        prices(seasons["nba"])
+        prices(seasons)
     except Exception as e:
         if not (OUT / "prices.zip").exists():   # publishing now would wipe the saved history
             sys.exit(f"couldn't read the saved price history ({e!r}), so nothing was published. The next run will retry")
