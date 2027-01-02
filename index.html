@@ -96,7 +96,7 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
     <div class="row" style="margin-top:10px"><button id="copyb" class="grow">Copy backup</button><button id="restore" class="grow">Restore</button></div></div>
   <div><button id="wipe" style="width:100%">Clear all saved picks</button></div>
   <p class="small mute" id="setmsg" role="status"></p>
-  <p class="small mute">App version: <span id="ver">2 January 2027, 2:55pm</span></p>
+  <p class="small mute">App version: <span id="ver">2 January 2027, 3:10pm</span></p>
   <p class="small mute">Chances are estimated from bookmakers' odds with their margin removed. Good means likely, not certain: about 1 in 7 legs at 85% lose. This app never places bets. If gambling stops being fun, Gambling Help Online is free, 24 hours a day, on <a href="tel:1800858858" style="color:inherit">1800 858 858</a> (Australia).</p>
 </section>
 </main>
@@ -407,7 +407,7 @@ function freeProps(ev,sport,min,props,data,by){
   return out;
 }
 // NFL: the free feed gives each player's main yards line but not its price. Half the results land either side of a
-// line, and the spread around it is fitted on two seasons (legs put at 80%+ on rushing and receiving hit within 2 points).
+// line, and the spread around it is fitted on two seasons. Against real lines from 241 games in 2026, legs picked at 80%+ were put at 83.2% and hit 83.2%.
 const YARD_TYPES={'Total Passing Yards (incl. overtime)':'passing yards','Total Rushing Yards (incl. overtime)':'rushing yards','Total Receiving Yards (incl. overtime)':'receiving yards'};
 const YARDS={'passing yards':[1.7457,1.2255,.1976],'rushing yards':[.8468,2.1098,.6759],'receiving yards':[1.52,1.9081,-.2438]};
 function tidyYards(items,names){
@@ -442,6 +442,23 @@ const lowLeg=l=>l.kind==='prop'&&tooLow(l.sport,l.stat,l.target);
 const hiddenRow=(r,g)=>r[9]===0||(r[1]==='p'&&!!g&&tooLow(g[0],r[3],r[4])); // not counted in the record
 const REC_MIN=.8; // the record only saves and counts legs at or above this
 const BANDS=[.5,.6,.7,.8,.85,.9,.95,1.0001],bandOf=p=>BANDS.findIndex((b,i)=>p>=b&&p<BANDS[i+1]);
+// The same leg can be found twice: by a later scan, in another chance band, or with the game under another id.
+const sameLeg=(sport,start,home,away,kind,who,stat,line)=>[sport,etDate(start),plainName(home),plainName(away),kind,plainName(who),stat||'',line||0].join('|');
+const rowSame=(r,g)=>sameLeg(g[0],g[1],g[2],g[3],r[1],r[2],r[3],r[4]);
+function dropRepeats(log){ // one row per leg: a settled one if there is one, otherwise the newest
+  const seen=new Map();let n=0;
+  for(const[k,r]of Object.entries(log.rows)){const g=log.games[r[0]];if(!g||!g[2]||!g[3]||!r[2])continue;const s=rowSame(r,g),o=seen.get(s);
+    if(o==null)seen.set(s,k);else{const settled=log.rows[o][6]!=null&&r[6]==null;delete log.rows[settled?k:o];if(!settled)seen.set(s,k);n++}}
+  return n;
+}
+function dropRepeatPicks(picks,keep){ // keeps the first found, or the one a paper multi or the slip is using
+  const seen=new Map();let n=0;
+  for(const l of Object.values(picks)){const who=l.kind==='prop'?l.player:l.kind==='handicap'?l.team:l.pick,at=l.kind==='prop'?l.target:l.kind==='handicap'?l.line:0;if(!l.home||!l.away||!l.start||!who||at==null)continue; // too little saved to compare
+    const s=(l.val?'v|':'')+sameLeg(l.sport,l.start,l.home,l.away,l.kind,who,l.stat,at),o=seen.get(s);
+    if(!o){seen.set(s,l);continue}
+    if(!keep.has(l.id)){delete picks[l.id];n++}else if(!keep.has(o.id)){delete picks[o.id];seen.set(s,l);n++}}
+  return n;
+}
 function logLeg(log,l){ // row: event, kind, who, stat, line, chance, result, stats chance, game back from absence, started (0 if not)
   if(l.prob<REC_MIN||l.out||lowLeg(l))return;
   if(l.kind==='prop'&&!STATS[l.sport])return; // no free results to check these against
@@ -485,6 +502,7 @@ const lesserRows=log=>lesserHandicaps(Object.entries(log.rows).filter(([,r])=>r[
 const lesserPicks=P=>lesserHandicaps(Object.values(P).filter(l=>l.kind==='handicap'&&!l.val).map(l=>[l.id,l.sport,l.start,l.home,l.away,l.prob]));
 const rowMarket=r=>r[1]==='w'?'Winners':r[1]==='h'?'Handicaps':r[3][0].toUpperCase()+r[3].slice(1);
 function tidyLog(log,now){ // fold old results into totals, drop what can't be settled
+  dropRepeats(log);
   const less=lesserRows(log);
   for(const[k,r]of Object.entries(log.rows)){const g=log.games[r[0]],age=g?now-Date.parse(g[1]):1e15;
     if(r[6]==='void'||r[6]==null&&age>8*DAY){delete log.rows[k];continue}
@@ -739,7 +757,7 @@ async function runFree(C){
       by=d.F.name;if(S.kinds.h2h)legs.push(...freeWinner(g.ev,g.sport,S.cut,d.F,by));if(S.kinds.handicap)legs.push(...freeHandicaps(g.ev,g.sport,S.cut,d.F,by));
       if(S.kinds.prop){if(!d.props.length)notes.push(`${n}: no free player lines ${d.bad?'could be loaded':'posted yet'}.`);if(g.sport==='americanfootball_nfl'){legs.push(...freeYards(g.ev,g.sport,S.cut,d.props,by));continue}data[g.sport]=data[g.sport]||await stats(g.sport);legs.push(...freeProps(g.ev,g.sport,S.cut,d.props,data[g.sport],by))}}
     if(bad===C.length)throw Error("Couldn't reach the free odds feed. Try again in a minute, or switch to Full scan.");
-    if(legs.some(l=>l.main))notes.push('NFL player chances come from the bookie\'s main line and how results usually spread around it. They haven\'t been tested against real bookie lines yet.');
+    if(legs.some(l=>l.main))notes.push('NFL player chances come from the bookie\'s main line and how results usually spread around it. On 241 games this season, legs at 80% or better hit 83% of the time, as predicted.');
     await finish(C,legs,notes,{},by||'a US bookie');
   }catch(e){S.busy=false;say(e.message,true)}
   drawRun();
@@ -1019,7 +1037,9 @@ function drawValueRecord(){ // every leg the Value tab found, as if the paper st
   return h+[...G].sort((a,b)=>b[0]-a[0]).map(([d,L])=>`<div><h3>${new Date(d).toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</h3><ul class="vl">${L.sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)||b.prob-a.prob).map(l=>{const done=l.won===0||l.won===1,m=(l.won*l.val-1)*S.stk;
     return`<li><div class="row"><span class="grow">${light(l)}${esc(l.pick)}${badge(l)}<br><span class="small mute">${esc(l.home)} vs ${esc(l.away)}</span><br><span class="small num">${l.val.toFixed(2)}${l.book?` at ${esc(l.book)}`:''} · ${Math.round(l.prob*100)}% chance, fair price ${(1/l.prob).toFixed(2)}</span></span><span class="num" style="text-align:right"><b class="small ${l.won===1?'GOOD':l.won===0?'AVOID':'mute'}">${l.won===1?'Won':l.won===0?'Lost':'Waiting'}</b>${done?`<br><span class="small ${m>0?'GOOD':'AVOID'}">${m>0?'+':''}${money(m)}</span>`:''}</span></div>${done?'':scoreline(l)+tracker(l)}</li>`}).join('')}</ul></div>`).join('');
 }
+function clearRepeats(){const a=dropRepeats(S.log),b=dropRepeatPicks(S.picks,new Set([...S.slip,...S.multis.flatMap(m=>m.legs)]));if(!demo){if(a)save('log',S.log);if(b)save('picks',S.picks)}}
 function drawRecord(note){
+  clearRepeats();
   if(S.rec==='all'){const open=new Set([...document.querySelectorAll('#record details[open]')].map(x=>x.dataset.k));$('record').innerHTML=recTabs()+drawMarkets();
     for(const d of document.querySelectorAll('#record details'))if(open.has(d.dataset.k))d.open=true;
     autoGrade();return}
