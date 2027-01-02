@@ -96,20 +96,20 @@ input[type=text],input[type=password],textarea{width:100%;min-height:48px;border
     <div class="row" style="margin-top:10px"><button id="copyb" class="grow">Copy backup</button><button id="restore" class="grow">Restore</button></div></div>
   <div><button id="wipe" style="width:100%">Clear all saved picks</button></div>
   <p class="small mute" id="setmsg" role="status"></p>
-  <p class="small mute">App version: <span id="ver">2 January 2027, 3:10pm</span></p>
+  <p class="small mute">App version: <span id="ver">2 January 2027, 3:15pm</span></p>
   <p class="small mute">Chances are estimated from bookmakers' odds with their margin removed. Good means likely, not certain: about 1 in 7 legs at 85% lose. This app never places bets. If gambling stops being fun, Gambling Help Online is free, 24 hours a day, on <a href="tel:1800858858" style="color:inherit">1800 858 858</a> (Australia).</p>
 </section>
 </main>
 <nav aria-label="Main"><div id="tabs"></div></nav>
 <script>
 /*LOGIC*/
-const SPORTS={basketball_nba:'NBA',aussierules_afl:'AFL',americanfootball_nfl:'NFL',baseball_mlb:'MLB',soccer_epl:'EPL',soccer_australia_aleague:'A-League'};
+const SPORTS={basketball_nba:'NBA',aussierules_afl:'AFL',americanfootball_nfl:'NFL',baseball_mlb:'MLB',soccer_epl:'EPL'};
 const PROPS={basketball_nba:['us',{player_points:'points',player_rebounds:'rebounds',player_assists:'assists'}],
  americanfootball_nfl:['us',{player_reception_yds:'receiving yards',player_rush_yds:'rushing yards',player_pass_yds:'passing yards'}],
  aussierules_afl:['au',{player_disposals:'disposals'}],
  baseball_mlb:['us',{batter_hits:'hits',batter_total_bases:'total bases',pitcher_strikeouts:'strikeouts'}],
  soccer_epl:['us',{player_shots:'shots',player_shots_on_target:'shots on target'}]};
-const HANDICAPS={basketball_nba:'us',americanfootball_nfl:'us',aussierules_afl:'au',baseball_mlb:'us',soccer_epl:'us',soccer_australia_aleague:'au'};
+const HANDICAPS={basketball_nba:'us',americanfootball_nfl:'us',aussierules_afl:'au',baseball_mlb:'us',soccer_epl:'us'};
 const HCP=['spreads','alternate_spreads'],STATS={basketball_nba:'nba',americanfootball_nfl:'nfl'};
 const MIN_BOOKS=4,MIN_PROP_BOOKS=2,ONE_SIDED=1.07,MAX_LEGS=7,FORM_GAMES=20,FORM_GAP=.10,AVOID_GAP=.20,DAY=864e5;
 const nick=t=>plainName(t).split(' ').pop();
@@ -282,7 +282,7 @@ function freeTeamResult(data,l){ // NBA and NFL scores from the free stats, or n
   return g?teamResult({home_team:l.home,away_team:l.away,scores:[{name:l.home,score:g[3]},{name:l.away,score:g[4]}]},l):null;
 }
 // Free results. ESPN's scoreboards cover every sport here, and its box scores cover NBA and NFL players.
-const ESPN={basketball_nba:'basketball/nba',americanfootball_nfl:'football/nfl',baseball_mlb:'baseball/mlb',aussierules_afl:'australian-football/afl',soccer_epl:'soccer/eng.1',soccer_australia_aleague:'soccer/aus.1'};
+const ESPN={basketball_nba:'basketball/nba',americanfootball_nfl:'football/nfl',baseball_mlb:'baseball/mlb',aussierules_afl:'australian-football/afl',soccer_epl:'soccer/eng.1',soccer_australia_aleague:'soccer/aus.1'}; // A-League is no longer scanned, but a paper multi with one still settles;
 const BOXKEY={points:'points',rebounds:'rebounds',assists:'assists','receiving yards':'receivingYards','rushing yards':'rushingYards','passing yards':'passingYards'};
 const tidyScores=d=>(d.events||[]).map(e=>{const c=e.competitions[0],t=x=>c.competitors.find(q=>q.homeAway===x),h=t('home'),a=t('away');
   return{id:e.id,at:Date.parse(e.date),live:c.status.type.state==='in',clock:c.status.type.shortDetail||'',done:!!c.status.type.completed&&!/postpon|cancel|abandon/i.test(c.status.type.name||''),home:h.team.displayName,away:a.team.displayName,ids:[h.team.id,a.team.id],hs:+h.score,as:+a.score}});
@@ -339,7 +339,7 @@ const AU_BOOKS=new Set(Object.keys(BOOKS)),bookName=k=>BOOKS[k]||(/^s\d$/.test(k
 // Up to 10 named bookies cost the same as one region, so each request holds the person's own bookies
 // plus sharp or overseas ones to judge them against.
 const US=['draftkings','fanduel','betmgm','pinnacle','betrivers','bovada','betonlineag'],EU=['pinnacle','betfair_ex_eu','williamhill','unibet_uk','draftkings','fanduel','betmgm'];
-const JUDGES={basketball_nba:US,americanfootball_nfl:US,baseball_mlb:US,soccer_epl:EU,soccer_australia_aleague:['pinnacle','betfair_ex_au','betfair_ex_eu','williamhill'],aussierules_afl:['betfair_ex_au','pinnacle']};
+const JUDGES={basketball_nba:US,americanfootball_nfl:US,baseball_mlb:US,soccer_epl:EU,aussierules_afl:['betfair_ex_au','pinnacle']};
 const askFor=(sport,mine)=>[...new Set([...mine,...JUDGES[sport],...Object.keys(BOOKS).filter(b=>b!=='bet365_au')])].slice(0,10).join(',');
 const OLD_NAMES={'SportsBet':'sportsbet','PointsBet (AU)':'pointsbetau','Dabble AU':'dabble_au','Bet Right':'betright','Picklebet (AU)':'picklebet_au','Bet365 AU':'bet365_au',...Object.fromEntries(Object.entries(BOOKS).map(([k,n])=>[n,k]))};
 const newKeys=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[OLD_NAMES[k]||k,v]));
@@ -438,8 +438,8 @@ function freeHandicaps(ev,sport,min,F,by){ // only the main line is priced, so o
 // each chance band, because lines for one player rise and fall together.
 const MIN_LINE={basketball_nba:{points:10,rebounds:4,assists:4},americanfootball_nfl:{'passing yards':175,'rushing yards':25,'receiving yards':20}}; // smallest player lines worth showing, by sport
 const tooLow=(sport,stat,target)=>target<((MIN_LINE[sport]||{})[stat]||0);
-const lowLeg=l=>l.kind==='prop'&&tooLow(l.sport,l.stat,l.target);
-const hiddenRow=(r,g)=>r[9]===0||(r[1]==='p'&&!!g&&tooLow(g[0],r[3],r[4])); // not counted in the record
+const lowLeg=l=>!!l.sport&&!SPORTS[l.sport]||l.kind==='prop'&&tooLow(l.sport,l.stat,l.target); // or from a sport that's been removed
+const hiddenRow=(r,g)=>r[9]===0||(!!g&&!SPORTS[g[0]])||(r[1]==='p'&&!!g&&tooLow(g[0],r[3],r[4])); // not counted in the record
 const REC_MIN=.8; // the record only saves and counts legs at or above this
 const BANDS=[.5,.6,.7,.8,.85,.9,.95,1.0001],bandOf=p=>BANDS.findIndex((b,i)=>p>=b&&p<BANDS[i+1]);
 // The same leg can be found twice: by a later scan, in another chance band, or with the game under another id.
@@ -967,7 +967,7 @@ function drawLegs(){
     :`<p class="msg">Skip: not enough good legs for a multi${S.any?'':' with one leg per game'}.</p>`;
   h+=`<div class="seg" role="group" aria-label="Show">${[['ALL','All',V.length],['GOOD','Good',cnt('GOOD')],['CHECK','Check',cnt('CHECK')],['AVOID','Avoid',cnt('AVOID')]].map(([k,n,c])=>`<button data-filter="${k}" aria-pressed="${S.filter===k}">${n} ${c}</button>`).join('')}</div>`;
   const by=new Map();for(const l of V.filter(l=>S.filter==='ALL'||l.status===S.filter).sort((a,b)=>b.prob-a.prob)){if(!by.has(l.ev))by.set(l.ev,[]);by.get(l.ev).push(l)}
-  for(const L of[...by.values()].sort((a,b)=>a[0].start<b[0].start?-1:1))h+=`<div style="margin-top:24px"><h3>${esc(L[0].home)} v ${esc(L[0].away)}</h3><p class="small mute">${SPORTS[L[0].sport]}, ${when(L[0].start)}</p>${L.map(legRow).join('')}</div>`;
+  for(const L of[...by.values()].sort((a,b)=>a[0].start<b[0].start?-1:1))h+=`<div style="margin-top:24px"><h3>${esc(L[0].home)} v ${esc(L[0].away)}</h3><p class="small mute">${SPORTS[L[0].sport]||'Removed sport'}, ${when(L[0].start)}</p>${L.map(legRow).join('')}</div>`;
   if(!by.size&&s.legs.length)h+=`<p class="mute">${V.length?'No legs with this mark.':none===s.legs.length?'None of your bookies have prices for these legs. Choose Any above to see them, or change your bookies on the Scan tab.':'Every leg found pays less than your lowest price. Choose a lower price here, or a lower chance on the Scan tab.'}</p>`;
   h+='<p class="small mute">NBA player legs are only for projected starters, which can change until about half an hour before a game. Check injuries and line-ups before using a leg. Green on match winners and handicaps means the market rates them highly; there is no form check for those, but big scorers on the injury list are named. 🩹 marks a player in his first 3 games back after missing 2 or more. 🌋 marks NBA and NFL games where one team is favoured by 10 or more, because starters may sit out the end of a blowout.</p>';
   $('legs').innerHTML=h;
