@@ -4,6 +4,7 @@ import csv
 import gzip
 import io
 import json
+import math
 import os
 import statistics
 import sys
@@ -15,6 +16,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "site/stats")
 KEEP = 25   # recent games kept per player
@@ -337,6 +339,128 @@ def prices(seasons):
     print(f"price history: {len(games)} games, {len(games) - have} new, {name.stat().st_size // 1024} KB, {time.time() - began:.0f}s")
 
 
+# ---- EPL cards: how many each team and each referee usually gets, and who referees the coming games
+FD = "https://www.football-data.co.uk/mmz4281/{}/E0.csv"
+FD_COPY = "https://raw.githubusercontent.com/datasets/football-datasets/main/datasets/premier-league/season-{}.csv"
+PL = "https://sdp-prem-prod.premier-league-prod.pulselive.com/api/"
+FULL_NAMES = {"Man United": "Manchester United", "Man City": "Manchester City", "Nott'm Forest": "Nottingham Forest",
+              "Wolves": "Wolverhampton Wanderers", "Tottenham": "Tottenham Hotspur", "Newcastle": "Newcastle United",
+              "Leeds": "Leeds United", "West Ham": "West Ham United", "Brighton": "Brighton and Hove Albion",
+              "Hull": "Hull City", "Ipswich": "Ipswich Town", "Coventry": "Coventry City", "Leicester": "Leicester City"}
+TEAM_K, REF_K, LEARN = 20, 25, .02   # chosen by testing on past seasons
+
+
+def web_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def epl_season(tag):
+    """One season's games as (date, home, away, referee, home cards, away cards)."""
+    best = []
+    for url in (FD, FD_COPY):
+        try:
+            req = urllib.request.Request(url.format(tag), headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                table = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig", "replace"))))
+            games = []
+            for g in table:
+                if not (g.get("HY") and g.get("AY") and g.get("Referee")):
+                    continue
+                d = g["Date"]
+                if "/" in d:
+                    day, month, year = d.split("/")
+                    d = f"{year if len(year) == 4 else '20' + year}-{month.zfill(2)}-{day.zfill(2)}"
+                games.append((d, g["HomeTeam"], g["AwayTeam"], g["Referee"].strip(),
+                              int(num(g["HY"]) + num(g["HR"])), int(num(g["AY"]) + num(g["AR"]))))
+            if len(games) > len(best):
+                best = games
+            if len(best) >= 380:
+                break
+        except (OSError, KeyError, ValueError) as e:
+            print(f"epl {tag}: {url.split('/')[2]} unavailable ({e})")
+    return sorted(best)
+
+
+def ref_key(name):
+    w = plain_name(name).split()
+    return f"{w[0][0]} {w[-1]}"
+
+
+def card_averages(seasons):
+    """Each team and referee against the league average, newest games counting most."""
+    lg, team, ref = 3.5, {}, {}
+    for games in seasons:
+        for t in team.values():
+            t[:] = [x * .5 for x in t]
+        for t in ref.values():
+            t[:] = [x * .8 for x in t]
+        for day in sorted({g[0] for g in games}):
+            today = [g for g in games if g[0] == day]
+            for _, home, away, who, h, a in today:
+                for key, n in (((home, "for"), h), ((home, "against"), a), ((away, "for"), a), ((away, "against"), h)):
+                    t = team.setdefault(key, [0, 0])
+                    t[0] += n / (lg / 2)
+                    t[1] += 1
+                t = ref.setdefault(ref_key(who), [0, 0])
+                t[0] += (h + a) / lg
+                t[1] += 1
+            for g in today:
+                lg += LEARN * (g[4] + g[5] - lg)
+    log_rate = lambda t, k: math.log((t[0] + k) / (t[1] + k))
+    now, recent = seasons[-1], [g for s in seasons[-2:] for g in s]
+    teams, refs = {}, {}
+    for name in sorted({g[1] for g in now} | {g[2] for g in now}):
+        mine = [g[4] + g[5] for g in now if name in g[1:3]]
+        teams[FULL_NAMES.get(name, name)] = [round(log_rate(team[name, "for"], TEAM_K) + log_rate(team[name, "against"], TEAM_K), 4),
+                                             round(sum(mine) / len(mine), 1), len(mine)]
+    for key, t in ref.items():
+        mine = [g[4] + g[5] for g in recent if ref_key(g[3]) == key]
+        if mine:
+            refs[key] = [round(log_rate(t, REF_K), 4), round(sum(mine) / len(mine), 1), len(mine)]
+    return lg, teams, refs
+
+
+def epl_referees(season, played):
+    """[kick-off, home, away, referee] for the next 10 days, from the Premier League's own fixture list."""
+    now, week = datetime.now(timezone.utc), played // 10
+    london, soon = ZoneInfo("Europe/London"), []
+    for w in range(max(1, week - 3), min(38, week + 5) + 1):
+        for m in web_json(f"{PL}v2/matches?competition=8&season={season}&matchweek={w}&_limit=20").get("data", []):
+            start = datetime.strptime(m["kickoff"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=london).astimezone(timezone.utc)
+            if now - timedelta(hours=3) < start < now + timedelta(days=10):
+                soon.append((start, m))
+    out = []
+    for start, m in sorted(soon, key=lambda x: x[0]):
+        who = ""
+        try:
+            for o in web_json(f"{PL}v1/matches/{m['matchId']}/officials").get("matchOfficials", []):
+                if o.get("type") == "Referee":
+                    who = o["official"]["name"]
+        except (OSError, KeyError, ValueError):
+            pass
+        out.append([start.strftime("%Y-%m-%dT%H:%M:%SZ"), m["homeTeam"]["name"], m["awayTeam"]["name"], who])
+    return out
+
+
+def epl_cards(now):
+    year = now.year - (now.month < 8)
+    seasons = [s for s in (epl_season(f"{y % 100:02d}{(y + 1) % 100:02d}") for y in range(year - 8, year + 1)) if s]
+    if not seasons:
+        raise ValueError("no past games")
+    started = seasons[-1][0][0] >= f"{year}-07"
+    lg, teams, refs = card_averages(seasons)
+    games = []
+    try:
+        games = epl_referees(year, len(seasons[-1]) if started else 0)
+    except (OSError, KeyError, ValueError, TypeError) as e:
+        print(f"epl referees: unavailable ({e!r})")
+    print(f"epl cards: {sum(map(len, seasons))} games up to {seasons[-1][-1][0]}, {len(teams)} teams, {len(refs)} referees, "
+          f"{sum(1 for g in games if g[3])} of {len(games)} coming games have a referee")
+    return {"latest": seasons[-1][-1][0], "lg": round(lg, 3), "teams": teams, "refs": refs, "games": games}
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc)
@@ -351,6 +475,10 @@ def main():
         (OUT / f"{sport}.json").write_text(json.dumps(data, separators=(",", ":")))
         print(f'{sport} {year}: {len(data["players"])} players, {len(data["games"])} results, up to {data["latest"]}')
     (OUT / "injuries.json").write_text(json.dumps(injuries(), separators=(",", ":")))
+    try:
+        (OUT / "epl.json").write_text(json.dumps(epl_cards(now), separators=(",", ":")))
+    except Exception as e:   # the app still works without it, just with no cards legs
+        print(f"epl cards: unavailable ({e!r})")
     try:
         prices(seasons)
     except Exception as e:
